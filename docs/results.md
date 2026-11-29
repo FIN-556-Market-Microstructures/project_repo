@@ -797,6 +797,17 @@ number are now carried across files in both parsers, which also lets gaps
 that fail on the old Python parser. Single-file results (E1, the T1 book
 check) were not affected.
 
+**Trading Action tickers, found and fixed later (29 Nov).** With
+`--include-admin` on the same file (tickers NVDA, AAPL, TSLA; `--no-book`),
+the two CSVs differed in 7 cells, all in the `ticker` of Trading Action rows.
+The file starts after the stock directory, so locate codes are learned from
+Add and Trade messages as they arrive. The C++ parser took a Trading Action's
+ticker from its locate map and left it blank when the locate wasn't learned
+yet; the Python parser takes it from the message, which names its stock. The
+C++ parser now does the same, and `tests/test_parser.py` covers it. Order and
+trade rows were never affected, and Trading Action rows don't feed the
+features, models or backtest.
+
 **Interpretation**
 
 - Use the C++ parser for full days: `scripts/build_days.py ... --parser-bin

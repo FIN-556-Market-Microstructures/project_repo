@@ -133,3 +133,43 @@ def test_cpp_output_matches_python_across_files(case, tmp_path):
         else:
             outs.append(two_files(parser, d, b"SESSION001" if case == "same_session" else b"SESSION002")[2])
     assert outs[0] == outs[1]
+
+
+def trading_action(loc, sym, state, ns):
+    return (b"H" + struct.pack(">HH", loc, 0) + ts6(ns) + sym.ljust(8).encode() + state + b" "
+            + b"    ")
+
+
+def admin_capture(tmp_path: Path):
+    """Starts after the stock directory: the first message for AAPL's locate is
+    a Trading Action, so no parser has learned that locate yet."""
+    write_capture(tmp_path / "pcaps" / "20250203" / "ny4-xnas-tvitch-a-20250203T143000.pcap.zst",
+                  b"SESSION001", 100,
+                  [trading_action(9, "AAPL", b"T", NS_0930),
+                   add(7, 555, b"S", 300, "NVDA", 1_200_000, NS_0930 + 1)], CAP_SEC)
+
+
+def parse_admin(parser, tmp_path: Path):
+    subprocess.run([*parser, str(tmp_path / "pcaps"), "--tickers", "NVDA", "--include-admin",
+                    "--outdir", str(tmp_path / "out")], capture_output=True, text=True, check=True)
+    csv = tmp_path / "out" / "itch_orders_all.csv"
+    return pd.read_csv(csv, dtype=str, keep_default_na=False), csv.read_bytes()
+
+
+@pytest.mark.parametrize("parser", PARSERS)
+def test_trading_action_ticker_comes_from_the_message(parser, tmp_path):
+    admin_capture(tmp_path)
+    rows, _ = parse_admin(parser, tmp_path)
+    ta = rows[rows["msg_type"] == "TRADING_ACTION"].iloc[0]
+    # The message names its stock; the ticker must not depend on whether the
+    # parser has learned this locate code yet.
+    assert ta["ticker"] == "AAPL"
+
+
+@pytest.mark.skipif(_cpp_parser() is None, reason="C++ parser not built (make itch_parser)")
+def test_cpp_output_matches_python_with_admin_rows(tmp_path):
+    outs = []
+    for name, parser in (("py", PARSERS[0].values[0]), ("cpp", _cpp_parser())):
+        admin_capture(tmp_path / name)
+        outs.append(parse_admin(parser, tmp_path / name)[1])
+    assert outs[0] == outs[1]

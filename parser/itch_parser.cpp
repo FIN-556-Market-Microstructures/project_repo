@@ -616,6 +616,7 @@ Stats Parser::run_file(const std::string& path, const std::string& stamp) {
     fd.skip(24);
 
     char note[64];
+    char ta_symbol[9];   // a Trading Action's own symbol, trimmed
 
     while (fd.ensure(16)) {
         const uint8_t* h = fd.at();
@@ -839,8 +840,14 @@ Stats Parser::run_file(const std::string& path, const std::string& stamp) {
                     while (n > 0 && m[21 + n - 1] == ' ') --n;
                     note_len = size_t(snprintf(note, sizeof note, "trading_state=%c reason=%.*s",
                                                char(m[19]), n, (const char*)(m + 21)));
-                    // trading action carries its own symbol
-                    ticker = syms.len[locate] ? syms.get(locate) : "";
+                    // A trading action carries its own symbol (bytes 11-18). Use it, as the
+                    // Python parser does: the locate may not be learned yet when a capture
+                    // starts after the stock directory.
+                    int s = 8;
+                    while (s > 0 && m[11 + s - 1] == ' ') --s;
+                    std::memcpy(ta_symbol, m + 11, size_t(s));
+                    ta_symbol[s] = '\0';
+                    ticker = ta_symbol;
                     break;
                 }
                 default: break;
