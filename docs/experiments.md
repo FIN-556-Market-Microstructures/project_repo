@@ -15,10 +15,10 @@ row to the index.
 | E4 | [Linear OFI baseline on real NVDA](#e4-linear-ofi-baseline-on-real-nvda) | :white_check_mark: Done | [E4](results.md#e4-linear-ofi-baseline-on-real-nvda) |
 | E5 | [Gradient-boosted model vs. linear](#e5-gradient-boosted-model-vs-linear) | :white_check_mark: Done | [E5](results.md#e5-gradient-boosted-model-vs-linear) |
 | E6 | [Evaluation and robustness](#e6-evaluation-and-robustness) | :white_check_mark: Done | [E6](results.md#e6-evaluation-and-robustness) |
-| E7 | [Trading costs and latency (backtest)](#e7-trading-costs-and-latency-backtest) | :white_check_mark: Done for the 100 ms signals (E7a–c); event-time version after E10 | [E7](results.md#e7-backtest) |
+| E7 | [Trading costs and latency (backtest)](#e7-trading-costs-and-latency-backtest) | :white_check_mark: Done for the 100 ms signals (E7a–c); event-time quoting on the E10 probabilities next | [E7](results.md#e7-backtest) |
 | E8 | [C++ vs Python ITCH parser](#e8-c-vs-python-itch-parser) | :white_check_mark: Done | [E8](results.md#e8-c-vs-python-itch-parser) |
 | E9 | [Features on real data: build and sanity check](#e9-features-on-real-data-build-and-sanity-check) | :white_check_mark: Done | [E9](results.md#e9-features-on-real-data-build-and-sanity-check) |
-| E10 | [Direction of the next price move (event time)](#e10-direction-of-the-next-price-move-event-time) | :hourglass: Code ready (T7b), not yet run | — |
+| E10 | [Direction of the next price move (event time)](#e10-direction-of-the-next-price-move-event-time) | :white_check_mark: Done (#43); probabilities in the signal files (#50) | [E10](results.md#e10-direction-of-the-next-price-move-event-time) |
 
 ---
 
@@ -473,4 +473,27 @@ python scripts/run_direction.py --gold /dev/shm/fin556/gold_event10 \
   1-tick spread (the literature reports roughly 60–70% for large-tick
   stocks); the full models a few points better, mostly from recent OFI and
   activity; good calibration for LightGBM.
-- **Results:** —
+- **Run:** on the course VM (#43): full data (no `--every`), `--threads 32`,
+  40.8 min, tests 101 passed / 6 skipped. The only change from the commands
+  above was the scratch folder (`/dev/shm/<user>` instead of
+  `/dev/shm/fin556`). `gold_event10` (61 days) is in Box
+  `fin556/gold_event10`, the results in `fin556/results/e10`, the three
+  models in `fin556/models`.
+- **Export** (#50): the probabilities are in Box `fin556/signals` as
+  `nvda_<date>_event10_signals.parquet` for the 21 April days (see
+  [Shared schema](schema.md#signals-for-the-backtest)). The export also
+  rewrote the 100 ms signal files; their April R² matches E5 on all 12
+  columns, and the features matched the evaluated build for all 21 days.
+  The run's `check.csv` is now in `fin556/signals` for future exports to
+  compare against.
+
+```bash
+python scripts/export_signals.py --gold /dev/shm/fin556/gold_t8 \
+    --train-gold /dev/shm/fin556/gold --event-gold /dev/shm/fin556/gold_event10 \
+    --out /dev/shm/fin556/signals
+```
+
+- **Results:** [E10](results.md#e10-direction-of-the-next-price-move-event-time).
+  April accuracy 61.6% (queue imbalance alone) to 63.8% (LightGBM), every
+  step significant on 21 of 21 days, LightGBM well calibrated. The confident
+  forecasts are mostly about moves less than a millisecond away.

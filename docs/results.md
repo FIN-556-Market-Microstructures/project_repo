@@ -1,8 +1,9 @@
 # Results
 
 What each experiment found. How each one was run (data, commands) is on the
-[Experiments](experiments.md) page. The backtest (E7) is complete for the 100 ms signals; the event-time probabilities (E10) are still to come
-as they are completed.
+[Experiments](experiments.md) page. The backtest (E7) is complete for the
+100 ms signals. The event-time direction model (E10) is done and its
+probabilities are in the signal files; an event-time quoting test is next.
 
 ## Key findings so far
 
@@ -33,6 +34,10 @@ as they are completed.
 | Posting without a signal | A quote at the best price fills 82% of the time within 10 s, but the price then moves against it: it earns +0.35¢ of half spread and ends **−0.42¢** per share a second later, on every one of 32 days. With a $0.0020 rebate that's still **−0.21¢**: plain quoting loses; the signal has to avoid enough bad fills | [E7b](#e7b-fill-simulator) |
 | Quoting, no signal | Quoting the best bid and ask all day loses **−$15,400 per April day** (−0.29¢ per share on 5.2M shares; every day negative): the $0.0020 rebate covers less than half of the adverse selection. Still negative with the best-tier rebate, zero latency or any setting tested | [E7c](#e7c-quoting-with-vs-without-the-signal) |
 | Quoting with the signal | Withdrawing the side the forecast says will be picked off cuts the loss by $5,400–7,300 a day (every day, t ≈ 5), but **only by trading 40–50% less**: per share it loses the same, and its fills are no better. At equal volume the signal adds nothing | [E7c](#e7c-quoting-with-vs-without-the-signal) |
+| Direction at book events | The direction of the next mid change is predictable at every book event: April accuracy **61.6%** from queue imbalance alone, **63.8%** with LightGBM on all 38 features (base rate 50.3%). Every model beats the base rate on 21 of 21 days, and each step up is significant on 21 of 21 days | [E10](#e10-direction-of-the-next-price-move-event-time) |
+| Calibration | LightGBM's probabilities can be taken at face value: in every 5-point bucket the share that went up is within 1.6 points of the forecast | [E10](#e10-direction-of-the-next-price-move-event-time) |
+| What drives direction | Queue imbalance carries **41%** of LightGBM's split gain, OFI at level 1 over the last 10 ms another 16% | [E10](#e10-direction-of-the-next-price-move-event-time) |
+| Timing caveat | The confident forecasts are about moves that are about to happen anyway: the top 1% are 94.9% right, but the median time to that move is 0.0 ms. When the next move is more than 100 ms away, accuracy falls to 51–55%. Latency decides how much of this a strategy can use | [E10](#e10-direction-of-the-next-price-move-event-time) |
 
 ---
 
@@ -864,3 +869,170 @@ significance test):
 
 **Caveats:** one day only; simple correlations, not out-of-sample model
 results; no significance tests. Treat the predictive numbers as a preview.
+
+---
+
+## E10: Direction of the next price move (event time)
+
+[How it was run](experiments.md#e10-direction-of-the-next-price-move-event-time)
+
+At every 10th order book event: the probability that the next change in the
+mid is up. Same 38 features and frozen split as E4–E6 (train 3 Feb – 14 Mar,
+choose settings 17–31 Mar, refit on both, test once on April).
+
+**Data**
+
+| Split | Days | Rows | Up share | Median time to next move | Next move within 10 ms | 1-tick spread |
+|---|---|---|---|---|---|---|
+| train | 29 | 17,463,759 | 49.7% | 10.0 ms | 50.0% | 60.7% |
+| valid | 11 | 5,393,931 | 50.0% | 40.7 ms | 38.8% | 75.5% |
+| test | 21 | 16,340,752 | 49.7% | 10.9 ms | 49.1% | 63.5% |
+
+Chosen on validation: logistic regularisation `alpha` 0.0001; LightGBM
+`num_leaves` 127, `min_data_in_leaf` 500, `lambda_l2` 0, 1,241 rounds.
+
+**April test**
+
+| Model | Accuracy | Log loss | Log-loss skill | AUC | Brier | Days accuracy > 50% |
+|---|---|---|---|---|---|---|
+| Base rate (always the training up share) | 50.26% | 0.6931 | 0.00% | 0.5000 | 0.2500 | 14/21 |
+| Queue imbalance only (logistic) | 61.60% | 0.6571 | 5.20% | 0.6542 | 0.2324 | 21/21 |
+| Logistic, 38 features | 62.08% | 0.6513 | 6.03% | 0.6651 | 0.2295 | 21/21 |
+| **LightGBM, 38 features** | **63.76%** | **0.6323** | **8.78%** | **0.6925** | **0.2214** | **21/21** |
+
+Log-loss skill is the share of the base rate's log loss that the model
+removes.
+
+**Significance of each step** (log loss; Diebold-Mariano t > 0 means the
+second model is better)
+
+| Step | Log-loss gain [95% CI] | DM t (rows) | Days better (log loss) | Day-level p | Accuracy gain | Days better (accuracy) |
+|---|---|---|---|---|---|---|
+| base → queue imbalance | 0.03604 [0.03393, 0.03854] | 293.6 | 21/21 | 1e-20 | +11.35 pts | 21/21 |
+| queue imbalance → logistic | 0.00579 [0.00456, 0.00705] | 46.7 | 21/21 | 5e-08 | +0.47 pts | 19/21 |
+| logistic → LightGBM | 0.01904 [0.01779, 0.02074] | 224.6 | 21/21 | 7e-17 | +1.69 pts | 21/21 |
+
+**Daily accuracy** (21 April days)
+
+| Model | Min | Median | Max |
+|---|---|---|---|
+| Base rate | 49.2% | 50.2% | 52.0% |
+| Queue imbalance only | 60.7% | 61.8% | 62.8% |
+| Logistic | 60.9% | 62.2% | 63.3% |
+| LightGBM | 62.7% | 64.2% | 65.1% |
+
+**By regime** (accuracy: queue imbalance / logistic / LightGBM; log-loss
+skill of LightGBM)
+
+| Regime | Group | Share | QI | Logistic | LightGBM | LightGBM skill |
+|---|---|---|---|---|---|---|
+| Spread | 1 tick | 63.5% | 62.1% | 62.4% | 63.6% | 8.63% |
+| Spread | 2+ ticks | 36.5% | 60.7% | 61.5% | 64.1% | 9.05% |
+| Time of day | open | 10.6% | 59.9% | 60.8% | 63.1% | 7.84% |
+| Time of day | midday | 80.8% | 61.7% | 62.2% | 63.8% | 8.81% |
+| Time of day | close | 8.6% | 62.4% | 62.7% | 64.2% | 9.70% |
+| Volatility (1 s) | low | 29.7% | 61.9% | 62.5% | 64.3% | 10.12% |
+| Volatility (1 s) | mid | 25.1% | 62.0% | 62.5% | 64.3% | 9.36% |
+| Volatility (1 s) | high | 45.2% | 61.2% | 61.6% | 63.1% | 7.58% |
+| Activity (events, 1 s) | low | 21.6% | 62.0% | 62.4% | 64.5% | 10.27% |
+| Activity (events, 1 s) | mid | 25.2% | 62.0% | 62.4% | 64.2% | 9.26% |
+| Activity (events, 1 s) | high | 53.2% | 61.3% | 61.8% | 63.3% | 7.95% |
+| Time to next move (hindsight) | ≤ 1 ms | 31.5% | 70.1% | 72.0% | 76.2% | 24.25% |
+| Time to next move (hindsight) | 1–10 ms | 17.6% | 61.7% | 62.0% | 63.2% | 7.28% |
+| Time to next move (hindsight) | 10–100 ms | 25.0% | 58.1% | 57.8% | 58.4% | 1.82% |
+| Time to next move (hindsight) | 0.1–1 s | 22.2% | 55.1% | 54.6% | 54.7% | −1.92% |
+| Time to next move (hindsight) | > 1 s | 3.7% | 51.6% | 51.6% | 51.6% | −4.44% |
+
+**Calibration of LightGBM** (forecast bucket → share that went up)
+
+| Bucket | Share of rows | Mean forecast | Went up |
+|---|---|---|---|
+| 0.00–0.05 | 0.21% | 1.9% | 1.2% |
+| 0.05–0.10 | 0.34% | 8.0% | 6.8% |
+| 0.10–0.15 | 0.86% | 12.8% | 12.1% |
+| 0.15–0.20 | 1.98% | 17.8% | 17.3% |
+| 0.20–0.25 | 3.99% | 22.7% | 22.5% |
+| 0.25–0.30 | 5.77% | 27.6% | 27.7% |
+| 0.30–0.35 | 7.27% | 32.6% | 32.6% |
+| 0.35–0.40 | 8.80% | 37.6% | 37.6% |
+| 0.40–0.45 | 10.18% | 42.6% | 42.5% |
+| 0.45–0.50 | 11.01% | 47.5% | 47.4% |
+| 0.50–0.55 | 10.89% | 52.5% | 52.4% |
+| 0.55–0.60 | 10.00% | 57.5% | 57.3% |
+| 0.60–0.65 | 8.68% | 62.4% | 62.3% |
+| 0.65–0.70 | 7.15% | 67.4% | 67.1% |
+| 0.70–0.75 | 5.75% | 72.4% | 72.1% |
+| 0.75–0.80 | 3.99% | 77.3% | 77.2% |
+| 0.80–0.85 | 1.93% | 82.1% | 82.8% |
+| 0.85–0.90 | 0.79% | 87.1% | 88.2% |
+| 0.90–0.95 | 0.31% | 92.0% | 93.1% |
+| 0.95–1.00 | 0.11% | 97.2% | 98.8% |
+
+**Most confident forecasts**
+
+| Model | Subset | Share of rows | Accuracy | Mean confidence | Median time to next move |
+|---|---|---|---|---|---|
+| Queue imbalance | top 10% | 10.00% | 71.9% | 72.3% | 3.3 ms |
+| Queue imbalance | top 1% | 1.00% | 73.6% | 74.0% | 12.5 ms |
+| Queue imbalance | p ≥ 70% either side | 11.33% | 71.7% | 72.1% | 3.4 ms |
+| Logistic | top 10% | 10.00% | 76.3% | 76.5% | 1.4 ms |
+| Logistic | top 1% | 1.00% | 78.9% | 87.4% | 0.2 ms |
+| Logistic | p ≥ 80% either side | 1.19% | 78.6% | 86.3% | 0.3 ms |
+| LightGBM | top 50% | 50.00% | 71.7% | 71.7% | 5.3 ms |
+| LightGBM | top 10% | 10.00% | 83.5% | 82.9% | 0.4 ms |
+| LightGBM | top 1% | 1.00% | 94.9% | 93.8% | 0.0 ms |
+| LightGBM | p ≥ 70% either side | 26.02% | 77.2% | 77.1% | 1.7 ms |
+| LightGBM | p ≥ 80% either side | 6.53% | 85.9% | 85.2% | 0.3 ms |
+
+Queue imbalance alone never reaches 80% confidence.
+
+**LightGBM feature importance** (top 10 by split gain; mean |SHAP| in
+log-odds in brackets)
+
+`queue_imb` 41% (0.448), `ofi_l1_10ms` 16% (0.219), `n_events_100ms` 7%
+(0.095), `signed_vol_100ms` 5% (0.169), `ofi_ml_10ms` 4% (0.072),
+`spread_ticks` 4% (0.049), `n_trades_100ms` 2% (0.022), `tod_min` 1% (0.023),
+`ofi_l5_10ms` 1% (0.036), `ofi_l4_10ms` 1% (0.028)
+
+**Interpretation**
+
+- **Direction is predictable at book events, steadily.** Queue imbalance
+  alone gets 61.6%, in line with the 60–70% the literature reports for
+  large-tick stocks (Gould & Bonart 2016). Over queue imbalance alone, the full
+  LightGBM adds 2.2 points of accuracy and 3.6 points of log-loss skill,
+  better on every April day.
+  The daily range is narrow (62.7–65.1%), including the tariff week.
+- **The probabilities are trustworthy.** LightGBM's calibration is within
+  about a point in the middle buckets and within 1.6 points at the extremes,
+  where it is slightly underconfident. A strategy can use `p_up_gbm` as a
+  probability, not just as a ranking.
+- **Queue imbalance does most of the work.** One number takes accuracy from
+  50% to 61.6%; the other 37 features add 2.2 points between them. Short
+  OFI (the last 10 ms) is the next most useful, matching E6's finding that
+  only the 10 ms OFI window adds information.
+- **Unlike E6, a wide spread doesn't hurt here.** LightGBM is slightly
+  better at 2+ ticks (64.1%) than at 1 tick (63.6%), while queue imbalance
+  alone is better at 1 tick. A likely reason: with a wider spread the best
+  queues say less on their own, and the other features take over.
+- **The catch is timing.** Accuracy depends strongly on how soon the next
+  move comes: 76.2% when it comes within 1 ms, 58.4% at 10–100 ms, and
+  close to a coin flip beyond 100 ms. The most confident forecasts are
+  mostly about moves at the same exchange timestamp (median 0.0 ms for the
+  top 1%), most likely moves already under way within a burst of messages.
+  Our capture runs about 167 µs behind the exchange (E3), and orders take
+  more time to reach it, so a strategy can only use the part of this edge
+  that is still ahead of it when it acts.
+- **Implication for E7:** event-time quoting should act on these
+  probabilities only after a realistic delay, and report results by the time
+  to the next move. A gain that comes only from moves under 1 ms away would
+  not be reachable by a real strategy.
+
+**Caveats:** one stock, one test month; rows are every 10th book event, so
+neighbouring rows are not independent (the significance tests use
+Newey-West errors and day-level tests for this); hidden orders are not in
+the data. The per-day files and models are in Box (`fin556/results/e10`,
+`fin556/models`); this page reproduces the run's `summary.md`.
+
+**Run:** course VM, full data (no `--every`), `--threads 32`, 40.8 min;
+tests 101 passed / 6 skipped. Probabilities exported to the signal files for
+the 21 April days in #50.
