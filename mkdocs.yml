@@ -28,6 +28,7 @@ nav:
   - Experiments: experiments.md
   - Results: results.md
   - Fill simulator demo: fill-demo.md
+  - Claude skill: skill.md
   - Run on a new machine: new-machine.md
 
 markdown_extensions:

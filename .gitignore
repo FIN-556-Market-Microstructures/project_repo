@@ -22,3 +22,7 @@ site/
 /data/logs/
 /data/signals/
 /models/
+# Claude skill: the synthetic example data is committed; the vendored code and zip are built
+!skills/*/assets/synthetic/*.parquet
+skills/*/lib/
+/dist/
