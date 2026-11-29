@@ -1,6 +1,6 @@
 # Python 3.9+. Install with: pip install -r requirements.txt
 numpy
-pandas
+pandas<3         # pandas 3 breaks the streamer (16 tests fail)
 pyarrow
 statsmodels
 lightgbm>=4        # T6 gradient-boosted model
