@@ -596,9 +596,57 @@ python scripts/export_signals.py --model-set train-only \
     --out /dev/shm/fin556/signals_valid --threads 32 2>&1 | tee step0e.log
 ```
 
-- **Quoting backtest** (to do, T10 part B): S0e (quote both sides, deciding
-  at every event row), S1e (pull the side `p_up` says will be picked off;
-  model and threshold chosen on March), a random control pulling at the same
-  rate, and a zero-latency bound; compared at equal volume, with pull
-  accuracy by time to the next move.
+- **Quoting backtest** (T10 part B; `scripts/run_quoting.py --event`, same
+  simulator and quoting rules as E7c). Decisions at every row of the
+  `event10` signal files (every 10th book event), at `capture_ts_ns` + 20 µs,
+  orders arriving 85 µs later.
+    - **S0e:** quote both sides, deciding at every event row.
+    - **S1e (model, w):** withdraw the offer when `p_up_<model>` is in the top
+      w of |p − 0.5| and above 0.5, the bid when below 0.5. Models `gbm`,
+      `logit`, `qi_logit`; w ∈ {50%, 25%, 10%, 1%}; cut-offs from March.
+    - **Random control R:** the S1e's own pull flags shifted in time by a
+      random offset (between 10% and 90% of the day's rows; fixed seed per
+      day). It pulls at exactly the same rate and in the same runs as S1e,
+      so it re-posts and loses queue places as often, but it has no relation
+      to the signal. (Pulling each row independently at the same rate would
+      flicker and re-post far more often than S1e, which would make the
+      signal look better than it is.) One seed per setting on March; five per
+      chosen setting on April, averaged.
+    - **Zero latency:** S0e and the chosen S1e deciding at `ts_ns` with no
+      reaction or order delay. A bound, not a strategy anyone could run.
+    - **Choice and test:** each model's best S1e by mean daily net on March;
+      April once. Each chosen S1e is compared with S0e as run, at equal volume
+      (S0e's net per share applied to S1e's volume, as in E7c), and with its
+      random control.
+    - **Diagnostics (checking only):** for every pull, whether the next mid
+      move went the way the pull assumed, by the realised time to that move
+      (≤ 0.3 ms, 0.3–1, 1–10, 10–100, > 100 ms); and which of S0e's fills each
+      strategy avoided: a fill counts as kept if the strategy filled on the
+      same side at the same price within ±100 ms. The share of S0e's
+      trade-through fills avoided is the number to compare with E11's 97–99%.
+    - **Sensitivity** (S0e and the chosen S1e): order delay 0 / 500 µs,
+      pessimistic fills, rebate $0 / $0.0020 / $0.0032.
+    - `--profile` times S0e, one S1e and its control on the first April day
+      and stops, to size the full run before starting it.
+
+```bash
+# inputs: the step 0 output (signals_valid, with the March event10 files), the April
+# event10 signals, and silver messages + books for the 11 March and 21 April days
+D=/dev/shm/fin556          # or any folder on disk
+rclone copy box:fin556/signals $D/signals --include "*_event10_signals.parquet" --transfers 8
+rclone copy box:fin556/silver $D/silver --transfers 8 \
+    --include "nvda_2025031[789]_{messages,book}.parquet" \
+    --include "nvda_2025032*_{messages,book}.parquet" --include "nvda_2025033*_{messages,book}.parquet" \
+    --include "nvda_202504*_{messages,book}.parquet"
+python scripts/run_quoting.py --event --profile --signals-valid $D/signals_valid \
+    --signals $D/signals --messages $D/silver --book $D/silver
+python scripts/run_quoting.py --event --signals-valid $D/signals_valid \
+    --signals $D/signals --messages $D/silver --book $D/silver \
+    --out results/e12 --jobs 4 2>&1 | tee e12.log
+```
+
+  Outputs in `results/e12/`: `summary.md`, `chosen.csv`, `valid_grid.csv`,
+  `test_grid.csv`, `compare.csv`, `compare_random.csv`,
+  `compare_zero_latency.csv`, `fill_match.csv`, `pull_accuracy.csv`,
+  `rebates.csv`, per-day tables and `fills_chosen.parquet`.
 - **Results:** —

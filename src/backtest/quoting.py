@@ -1,6 +1,6 @@
-"""E7c: quoting both sides, with and without the signal (ticket T9).
+"""E7c / E12: quoting both sides, with and without the signal (tickets T9, T10).
 
-At every 100 ms signal row the strategy decides, for each side, whether to
+At every signal row (every 100 ms in E7c, every 10th book event in E12) the strategy decides, for each side, whether to
 have a 100-share order resting at the current best price:
 
     S0 (no signal)  quote the best bid and the best ask
@@ -16,7 +16,8 @@ a fill the side is re-posted at the next row; no side may take inventory past
 rebate.
 
 Timing: the decision uses the row's book (as of ts_ns) and is made at
-capture_ts_ns + reaction; orders and cancels reach the exchange `order_ns`
+capture_ts_ns + reaction (or at ts_ns with exchange_clock, a bound no one could
+trade); orders and cancels reach the exchange `order_ns`
 later. The strategy knows about its fills up to the row's ts_ns. Fills come
 from the E7b queue simulator (backtest.queue), one order at a time.
 """
@@ -44,6 +45,7 @@ class QuoteParams:
     stop: str = "15:59:00"          # ET: stop quoting, cancel everything
     flatten_after_ns: int = 1_000_000_000
     queue_fills: bool = True        # False: pessimistic, fill only on trade-through
+    exchange_clock: bool = False    # True: decide at ts_ns (exchange time), not capture time (E12 bound)
 
 
 class OrderCache:
@@ -94,7 +96,7 @@ def run_quoting(sig: pd.DataFrame, book: Book, cache: OrderCache, day: str, para
     pull_bid = np.zeros(n, bool) if pull_bid is None else np.asarray(pull_bid, bool)
     ts = sig["ts_ns"].to_numpy(np.int64)
     cap = sig["capture_ts_ns"].to_numpy(dtype="int64", na_value=0)
-    arr = cap + params.reaction_ns + params.order_ns
+    arr = (ts if params.exchange_clock else cap) + params.reaction_ns + params.order_ns
     bid = to_ticks(sig["bid_px_1"].to_numpy(np.float64))
     ask = to_ticks(sig["ask_px_1"].to_numpy(np.float64))
     ok_row = sig["capture_ts_ns"].notna().to_numpy() & np.isfinite(sig["bid_px_1"].to_numpy(np.float64)) & \
