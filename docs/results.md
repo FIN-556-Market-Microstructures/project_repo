@@ -808,6 +808,28 @@ C++ parser now does the same, and `tests/test_parser.py` covers it. Order and
 trade rows were never affected, and Trading Action rows don't feed the
 features, models or backtest.
 
+**Third parser: pcapmbo (29 Nov).** The same file again, with
+[pcapmbo](https://github.com/FIN-556-Market-Microstructures/pcapmbo) 0.1.0
+(#22) next to both course parsers. Tickers NVDA, AAPL and TSLA, order book on,
+on an Apple M4 Pro, so these times are not comparable with the VM table above.
+
+| | Wall time | Peak memory |
+|---|---|---|
+| Python parser | 53.4 s | 4.55 GB |
+| C++ parser | 3.5 s | 77 MB |
+| pcapmbo, ITCH decoding | **3.3 s** | **17 MB** |
+| pcapmbo, MBO records | 3.4 s | 365 MB |
+
+- All 1,618,385 rows for the three stocks match the Python parser on every
+  field, including side and price from the order book on executions, cancels
+  and deletes. The C++ CSV is byte-for-byte identical to the Python CSV.
+- 0 gaps, 0 duplicate packets, 0 malformed messages.
+- The MBO run's memory is the 2.1 million output records (about 115 MB)
+  collected in one buffer for the timing; `read_pcap` streams them in batches.
+- pcapmbo matches the C++ parser on speed. What it adds is output in
+  Databento's MBO format, both exchange and capture timestamps, and gap and
+  duplicate reporting. The course pipeline keeps using the C++ parser.
+
 **Interpretation**
 
 - Use the C++ parser for full days: `scripts/build_days.py ... --parser-bin
