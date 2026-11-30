@@ -170,6 +170,15 @@ rclone copy /dev/shm/fin556/signals box:fin556/signals
 Add `--event-gold /dev/shm/fin556/gold_event10` to also write the
 event-time files (it needs the three E10 models in `models/`).
 
+The export also writes `check.csv` (R² of each clock column on the exported
+days) and, with event files, `check_event.csv` (accuracy, log loss, skill,
+AUC of each probability column).
+
+**March files for tuning** (`fin556/signals_valid`): the same files for the
+11 validation days, from **train-only** models (`models/train_only/`, fit on
+the training days only): the 100 ms files since T9 step 0, the event10 files
+since T10 step 0 ([E12](experiments.md#e12-event-time-quoting-with-the-e10-probabilities)).
+
 ## Known gaps in real data
 
 - **Blank `side` (and `price` on `EXECUTE`)** when the order was added before

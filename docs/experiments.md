@@ -20,6 +20,7 @@ row to the index.
 | E9 | [Features on real data: build and sanity check](#e9-features-on-real-data-build-and-sanity-check) | :white_check_mark: Done | [E9](results.md#e9-features-on-real-data-build-and-sanity-check) |
 | E10 | [Direction of the next price move (event time)](#e10-direction-of-the-next-price-move-event-time) | :white_check_mark: Done (#43); probabilities in the signal files (#50) | [E10](results.md#e10-direction-of-the-next-price-move-event-time) |
 | E11 | [Break-even map](#e11-break-even-map) | :white_check_mark: Done | [E11](results.md#e11-break-even-map) |
+| E12 | [Event-time quoting with the E10 probabilities](#e12-event-time-quoting-with-the-e10-probabilities) | :hourglass: Step 0 code ready (T10); quoting backtest to build | — |
 
 ---
 
@@ -556,3 +557,48 @@ python scripts/break_even.py --results results --out results/e11
   break even at any fee, spread or achievable accuracy; quoting would need a
   rebate of about 0.5¢ per share, or a signal that skips nearly every
   trade-through fill at the highest rebate tested.
+
+---
+
+## E12: Event-time quoting with the E10 probabilities
+
+- **Question:** E7c's signal didn't help quoting when it decided every
+  100 ms. Acting at book events with the E10 probabilities, after a
+  realistic delay, does it avoid enough of the fills that get picked off,
+  and does it beat pulling quotes at random? E11 sets the bar: at a 0.32¢
+  rebate, a signal would have to skip 97–99% of trade-through fills (ticket
+  T10).
+- **Step 0: train-only E10 models and March event signals.** As in T9's
+  step 0, settings must be chosen on March with models that never saw
+  March. `export_signals.py --model-set train-only --event-gold` refits the
+  three E10 models on the 29 training days of `gold_event10`:
+    - queue imbalance alone, no penalty
+    - the 38 features with E10's L2 strength (0.0001)
+    - LightGBM with E10's settings and its 1,241 rounds
+  It saves them in `models/train_only/` and writes
+  `nvda_<date>_event10_signals.parquet` for the 11 validation days next to
+  the March clock files. E10's validation stage fit the same models on the
+  same rows, so `check_event.csv` must match `results/e10/valid.csv`
+  (qi_logit 0.6152 / 0.6566 accuracy / log loss, logit α = 0.0001
+  0.6224 / 0.6493, final gbm 0.6421 / 0.6262). The March clock files are
+  rewritten unchanged, so `check.csv` must equal the one already in Box.
+
+```bash
+rclone copy box:fin556/gold_event10 /dev/shm/fin556/gold_event10 --transfers 8
+rclone copy box:fin556/gold /dev/shm/fin556/gold --transfers 8
+rclone copy box:fin556/models models --transfers 8
+rclone copy box:fin556/results/e10 results/e10
+python scripts/build_features.py --source box:fin556/silver \
+    --dest /dev/shm/fin556/gold_t8 --from 20250317 --to 20250331 --jobs 2
+python scripts/export_signals.py --model-set train-only \
+    --gold /dev/shm/fin556/gold_t8 --train-gold /dev/shm/fin556/gold \
+    --event-gold /dev/shm/fin556/gold_event10 --e4 results/e4/test.csv \
+    --out /dev/shm/fin556/signals_valid --threads 32 2>&1 | tee step0e.log
+```
+
+- **Quoting backtest** (to do, T10 part B): S0e (quote both sides, deciding
+  at every event row), S1e (pull the side `p_up` says will be picked off;
+  model and threshold chosen on March), a random control pulling at the same
+  rate, and a zero-latency bound; compared at equal volume, with pull
+  accuracy by time to the next move.
+- **Results:** —

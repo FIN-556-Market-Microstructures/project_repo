@@ -194,3 +194,71 @@ def test_train_only_models_reproduce_e5_validation(tmp_path):
 
     r = run("export_signals.py", *args, "--out", tmp_path / "bad", "--days", DAYS[0])
     assert r.returncode == 2 and "in-sample" in r.stderr
+
+
+def test_train_only_direction_models_reproduce_e10_validation(tmp_path):
+    """T10 step 0: the E10 direction models refit on the training days score the
+    validation days exactly as E10's validation stage did; the March event files
+    match the April ones' layout; training days are still refused."""
+    pytest.importorskip("lightgbm")
+    gold, ev, models, out = tmp_path / "gold", tmp_path / "event", tmp_path / "models", tmp_path / "sig_valid"
+    fake_gold(gold, "100ms", 2000, 100 * MS, 0)
+    fake_gold(ev, "event10", 3000, 37 * MS, 1)
+    hz = ["--horizons", "100"]
+    r = run("run_gbm.py", "--gold", gold, "--out", tmp_path / "e5", "--models", models, *hz, "--rounds", "40",
+            "--early-stopping", "10", "--threads", "2", "--shap-rows", "500", "--days", *SPLIT_ARGS)
+    assert r.returncode == 0, r.stderr[-2000:]
+    r = run("run_direction.py", "--gold", ev, "--out", tmp_path / "e10", "--models", models, "--threads", "2",
+            "--rounds", "60", "--early-stopping", "10", "--bootstrap", "50", "--shap-rows", "500",
+            "--days", *SPLIT_ARGS)
+    assert r.returncode == 0, r.stderr[-2000:]
+
+    args = ["--gold", gold, "--event-gold", ev, "--models", models, *hz, "--split", *SPLIT_ARGS,
+            "--model-set", "train-only", "--threads", "2"]
+    r = run("export_signals.py", *args, "--out", out)
+    assert r.returncode == 0, r.stdout[-2000:] + r.stderr[-2000:]
+
+    # the validation day only, with the April layout
+    assert (out / f"nvda_{DAYS[3]}_event10_signals.parquet").exists()
+    assert not (out / f"nvda_{DAYS[4]}_event10_signals.parquet").exists()
+    event = pd.read_parquet(out / f"nvda_{DAYS[3]}_event10_signals.parquet")
+    assert list(event.columns) == BASE_COLS + ["p_up_qi_logit", "p_up_logit", "p_up_gbm", "next_dir", "next_dt_ms"]
+
+    # train-only models, saved with what they were trained on
+    from ofi.models.gbm import GBMModel
+    from ofi.models.logit import LogitFit
+    t = models / "train_only"
+    final_gbm, gbm = GBMModel.load(models / "gbm_dir_event10.txt"), GBMModel.load(t / "gbm_dir_event10.txt")
+    assert gbm.booster.num_trees() == final_gbm.booster.num_trees()
+    assert gbm.meta["trained_on"] == DAYS[:3]
+    logit = LogitFit.load(t / "logit_dir_event10.json")
+    assert logit.alpha == LogitFit.load(models / "logit_dir_event10.json").alpha
+    assert logit.meta["trained_on"] == DAYS[:3] and 0 < logit.meta["train_up_share"] < 1
+    man = json.loads((out / "models.json").read_text(encoding="utf-8"))
+    ev_models = [m for m in man["models"] if m["column"].startswith("p_up_")]
+    assert len(ev_models) == 3 and all(m["trained_on"] == DAYS[:3] for m in ev_models)
+
+    # reproduces E10's validation stage exactly
+    check = pd.read_csv(out / "check_event.csv").set_index("column")
+    e10 = pd.read_csv(tmp_path / "e10" / "valid.csv")
+    want = {"p_up_qi_logit": e10[e10.model == "qi_logit"].iloc[0],
+            "p_up_logit": e10[(e10.model == "logit") & (e10.setting == f"alpha={logit.alpha}")].iloc[0],
+            "p_up_gbm": e10[e10.model == "gbm"].iloc[0]}
+    for col, row in want.items():
+        for k in ("n", "accuracy", "log_loss", "log_loss_skill", "auc"):
+            assert check.loc[col, k] == pytest.approx(row[k], abs=1e-9), (col, k)
+
+    # rerunning reuses the saved models; training days are refused
+    r = run("export_signals.py", *args, "--out", tmp_path / "again")
+    assert r.returncode == 0 and "fitting the E10" not in r.stdout
+    pd.testing.assert_frame_equal(event, pd.read_parquet(tmp_path / "again" / f"nvda_{DAYS[3]}_event10_signals.parquet"))
+    r = run("export_signals.py", *args, "--out", tmp_path / "bad", "--days", DAYS[0])
+    assert r.returncode == 2 and "in-sample" in r.stderr
+
+    # without the final E10 models there are no settings to reuse: a clear error
+    for p in t.glob("*_dir_event10.*"):
+        p.unlink()
+    for p in models.glob("*_dir_event10.*"):
+        p.unlink()
+    r = run("export_signals.py", *args, "--out", tmp_path / "nofinal")
+    assert r.returncode == 2 and "no final E10 models" in r.stderr

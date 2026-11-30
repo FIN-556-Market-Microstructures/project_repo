@@ -6,9 +6,9 @@ on the slopes. Fitted by Newton's method (IRLS), in row blocks so tens of
 millions of rows fit in memory.
 """
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Optional
+from typing import Dict, Optional
 
 import numpy as np
 import pandas as pd
@@ -52,6 +52,7 @@ class LogitFit:
     scaler: Scaler
     coef: np.ndarray
     alpha: float = 0.0
+    meta: Dict = field(default_factory=dict)     # free-form: training days, base rate, experiment
 
     def predict(self, X: pd.DataFrame) -> np.ndarray:
         """P(next move is up)."""
@@ -61,12 +62,13 @@ class LogitFit:
         path = Path(path)
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps({"kind": "logit", "cols": self.cols, "coef": list(map(float, self.coef)),
-                                    "alpha": self.alpha, "scaler": self.scaler.to_dict()}, indent=2), encoding="utf-8")
+                                    "alpha": self.alpha, "scaler": self.scaler.to_dict(),
+                                    "meta": self.meta}, indent=2), encoding="utf-8")
 
     @classmethod
     def load(cls, path) -> "LogitFit":
         m = json.loads(Path(path).read_text(encoding="utf-8"))
-        return cls(m["cols"], Scaler.from_dict(m["scaler"]), np.array(m["coef"]), m["alpha"])
+        return cls(m["cols"], Scaler.from_dict(m["scaler"]), np.array(m["coef"]), m["alpha"], m.get("meta", {}))
 
 
 def fit_logit(X: pd.DataFrame, y, alpha: float = 0.0, scaler: Optional[Scaler] = None) -> LogitFit:
