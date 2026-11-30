@@ -392,6 +392,23 @@ cmp /tmp/out_cpp/itch_orders_all.csv /tmp/out_py/itch_orders_all.csv && echo "RE
 
 - **Results:** [Results → E8](results.md#e8-c-vs-python-itch-parser)
 
+**Follow-up (29 Nov): pcapmbo as a third parser.** The same file, decoded by
+both course parsers and by [pcapmbo](https://github.com/FIN-556-Market-Microstructures/pcapmbo)
+0.1.0, the open-source package from #22. Tickers NVDA, AAPL and TSLA, with the
+order book on and `--include-admin`. Run on an Apple M4 Pro laptop, with the
+file copied locally from Box (not committed anywhere). Each parser runs as its
+own process, so wall time and peak memory are measured the same way for all
+three. The script also compares every row and field, including the side and
+price the course parsers take from their order book.
+
+```bash
+pip install "pcapmbo[arrow]"
+git clone https://github.com/FIN-556-Market-Microstructures/pcapmbo
+python pcapmbo/scripts/compare_with_course_parser.py <folder with 20250203/> \
+    --course-parser parser/itch_parser.py --cpp-parser ./itch_parser \
+    --symbols NVDA,AAPL,TSLA --max-files 1
+```
+
 ---
 
 ## E9: Features on real data: build and sanity check
