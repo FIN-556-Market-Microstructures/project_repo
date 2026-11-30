@@ -128,7 +128,7 @@ code. Made by `scripts/export_signals.py` (`src/ofi/signals.py`, ticket T8).
 
 h ∈ {10, 50, 100, 500, 1000, 5000}.
 
-**`nvda_<YYYYMMDD>_event10_signals.parquet`** (once E10 has been run): one
+**`nvda_<YYYYMMDD>_event10_signals.parquet`** (in Box since #50): one
 row at every 10th order book event, same first nine columns, then
 
 | Column | Type | Meaning |
@@ -167,8 +167,8 @@ python scripts/export_signals.py --gold /dev/shm/fin556/gold_t8 \
 rclone copy /dev/shm/fin556/signals box:fin556/signals
 ```
 
-After E10, add `--event-gold /dev/shm/fin556/gold_event10` to also write the
-event-time files.
+Add `--event-gold /dev/shm/fin556/gold_event10` to also write the
+event-time files (it needs the three E10 models in `models/`).
 
 ## Known gaps in real data
 

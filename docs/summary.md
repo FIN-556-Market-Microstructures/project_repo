@@ -21,6 +21,7 @@ quotes from being picked off.
 | **Linear model predicts the next move** | Ridge regression on the 38 features | April R² 1.2–1.4% at 10–100 ms, 62–66% of moves called right | [E4](results.md#e4-linear-ofi-baseline-on-real-nvda) |
 | **Machine learning predicts better** | LightGBM (gradient-boosted trees) on the same features | April R² **2.1%** at 10 ms, **68%** of moves called right; best feature: queue imbalance | [E5](results.md#e5-gradient-boosted-model-vs-linear) |
 | **It holds up** | Significance tests, every test day, market regimes, sensitivity checks | Better than linear on 20–21 of 21 days up to 1 s; strongest at a 1-tick spread | [E6](results.md#e6-evaluation-and-robustness) |
+| **Direction at book events** | At every 10th book event, the probability that the next mid change is up: queue imbalance alone, logistic, LightGBM | April accuracy **61.6%** (queue imbalance) to **63.8%** (LightGBM), every step significant on 21/21 days, well calibrated | [E10](results.md#e10-direction-of-the-next-price-move-event-time) |
 | **Trade it: cross the spread** | Buy at the ask / sell at the bid on the strongest forecasts, exit after h ms; real fills, latency, fees | Loses on every day at every setting: the forecast covers ~1/10 of the cost | [E7a](results.md#e7a-crossing-the-spread) |
 | **Simulate posted orders** | Order-by-order queue simulator: our place in line, cancels, trade-throughs, latency | Exact against the rebuilt book: 63,918 / 63,918 | [E7b](results.md#e7b-fill-simulator), [demo](fill-demo.md) |
 | **Trade it: post quotes** | Quote both sides; with the signal, withdraw the side about to be picked off | No signal: −$15.4k/day. With signal: smaller loss only because it trades less; per share, no better | [E7c](results.md#e7c-quoting-with-vs-without-the-signal) |
@@ -41,8 +42,14 @@ quotes from being picked off.
    earns the spread but loses more to adverse selection (−0.4¢ per share within
    100 ms), and a 100 ms forecast reacts too late to avoid it.
 5. **Most predictability sits right after book events.** Measured at book
-   events, R² at 10 ms is 5× higher than on the 100 ms clock: the place to
-   look next.
+   events, R² at 10 ms is 5× higher than on the 100 ms clock. Asked as "is
+   the next move up or down?", the models are right 62–64% of the time at
+   every book event, and LightGBM's probabilities are well calibrated.
+6. **But the surest forecasts are about moves already under way.** The top
+   1% of LightGBM's forecasts are 94.9% right, yet the median time to that
+   move is 0.0 ms. When the next move is more than 100 ms away, accuracy is
+   close to a coin flip. How much of the edge a strategy can use depends on
+   how fast it acts.
 
 ## Limitations
 
@@ -55,10 +62,11 @@ quotes from being picked off.
 
 ## What's next
 
-- **Event-time direction model (E10):** the probability that the next mid
-  change is up, at every book event. Code ready; run pending.
-- **Event-time quoting:** use that probability to decide at each book event,
-  not every 100 ms, which addresses why the signal didn't help in E7c.
+- **Event-time quoting:** use the E10 probabilities (now in the signal
+  files) to decide at each book event, not every 100 ms, which addresses why
+  the signal didn't help in E7c. It has to act after a realistic delay and
+  report results by time to the next move, so that gains from moves under
+  1 ms away aren't counted as reachable.
 
 Everything is reproducible from the repository; [Experiments](experiments.md)
 has the exact commands, [Results](results.md) the full tables.
