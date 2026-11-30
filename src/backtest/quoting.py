@@ -17,7 +17,8 @@ rebate.
 
 Timing: the decision uses the row's book (as of ts_ns) and is made at
 capture_ts_ns + reaction; orders and cancels reach the exchange `order_ns`
-later. The strategy knows about its fills up to the row's ts_ns. Fills come
+later. (exchange_time=True decides at ts_ns instead: an upper bound for a
+trader sitting at the exchange, used in E12.) The strategy knows about its fills up to the row's ts_ns. Fills come
 from the E7b queue simulator (backtest.queue), one order at a time.
 """
 from dataclasses import dataclass, field
@@ -44,6 +45,8 @@ class QuoteParams:
     stop: str = "15:59:00"          # ET: stop quoting, cancel everything
     flatten_after_ns: int = 1_000_000_000
     queue_fills: bool = True        # False: pessimistic, fill only on trade-through
+    exchange_time: bool = False     # True: decide at the row's exchange time ts_ns, not capture time
+                                    # (an upper bound no one can trade: use with zero reaction/order delay)
 
 
 class OrderCache:
@@ -93,11 +96,15 @@ def run_quoting(sig: pd.DataFrame, book: Book, cache: OrderCache, day: str, para
     pull_ask = np.zeros(n, bool) if pull_ask is None else np.asarray(pull_ask, bool)
     pull_bid = np.zeros(n, bool) if pull_bid is None else np.asarray(pull_bid, bool)
     ts = sig["ts_ns"].to_numpy(np.int64)
-    cap = sig["capture_ts_ns"].to_numpy(dtype="int64", na_value=0)
+    if params.exchange_time:
+        cap, known = ts, np.ones(n, bool)
+    else:
+        cap = sig["capture_ts_ns"].to_numpy(dtype="int64", na_value=0)
+        known = sig["capture_ts_ns"].notna().to_numpy()
     arr = cap + params.reaction_ns + params.order_ns
     bid = to_ticks(sig["bid_px_1"].to_numpy(np.float64))
     ask = to_ticks(sig["ask_px_1"].to_numpy(np.float64))
-    ok_row = sig["capture_ts_ns"].notna().to_numpy() & np.isfinite(sig["bid_px_1"].to_numpy(np.float64)) & \
+    ok_row = known & np.isfinite(sig["bid_px_1"].to_numpy(np.float64)) & \
         np.isfinite(sig["ask_px_1"].to_numpy(np.float64))
     stop_ns = pd.Timestamp(f"{day} {params.stop}", tz="America/New_York").value
     size, lim = params.size, params.inv_limit

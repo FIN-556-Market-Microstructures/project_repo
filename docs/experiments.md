@@ -20,7 +20,7 @@ row to the index.
 | E9 | [Features on real data: build and sanity check](#e9-features-on-real-data-build-and-sanity-check) | :white_check_mark: Done | [E9](results.md#e9-features-on-real-data-build-and-sanity-check) |
 | E10 | [Direction of the next price move (event time)](#e10-direction-of-the-next-price-move-event-time) | :white_check_mark: Done (#43); probabilities in the signal files (#50) | [E10](results.md#e10-direction-of-the-next-price-move-event-time) |
 | E11 | [Break-even map](#e11-break-even-map) | :white_check_mark: Done | [E11](results.md#e11-break-even-map) |
-| E12 | [Event-time quoting with the E10 probabilities](#e12-event-time-quoting-with-the-e10-probabilities) | :hourglass: Step 0 code ready (T10); quoting backtest to build | — |
+| E12 | [Event-time quoting with the E10 probabilities](#e12-event-time-quoting-with-the-e10-probabilities) | :hourglass: Step 0 done (March event signals in Box); quoting backtest code ready, run pending | — |
 
 ---
 
@@ -596,9 +596,53 @@ python scripts/export_signals.py --model-set train-only \
     --out /dev/shm/fin556/signals_valid --threads 32 2>&1 | tee step0e.log
 ```
 
-- **Quoting backtest** (to do, T10 part B): S0e (quote both sides, deciding
-  at every event row), S1e (pull the side `p_up` says will be picked off;
-  model and threshold chosen on March), a random control pulling at the same
-  rate, and a zero-latency bound; compared at equal volume, with pull
-  accuracy by time to the next move.
+- **Step 0 result** (course VM): reproduced E10's validation stage. LightGBM
+  identical to every printed digit (accuracy 0.6421409543, log loss
+  0.6262434750); queue imbalance alone and the logistic model the same to
+  ~1e-10 (one row of 5,393,931 on the other side of 50% for the logistic,
+  from E10 scoring float32 features). The March clock files are unchanged
+  (`check.csv` identical). In Box: `signals_valid` (11 March event files,
+  `check_event.csv`, `step0e.log`) and `models/train_only/*_dir_event10.*`.
+- **Quoting backtest** (`scripts/run_event_quoting.py`, reusing E7c's
+  `backtest.quoting` engine and helpers). Decisions at every 10th book event
+  (the event10 signal rows), same quoting rules as E7c:
+    - **S0:** quote both sides, no signal (re-decided at every event row).
+    - **S1e (model, w):** withdraw the offer when `p_up_<model>` is in the top
+      w of |p − 0.5| and above 0.5, the bid when below; models gbm, logit,
+      qi_logit; w ∈ {50%, 25%, 10%, 1%}; cut-offs from March.
+    - **Choice on March by equal-volume gain over S0**, (net per share of S1e
+      − net per share of S0) × S1e's shares, not by net P&L, which rewards
+      trading less (the E7c lesson).
+    - **Shifted control** for each chosen setting: its own pull pattern
+      shifted in time by a random offset within the day (5 offsets). Same
+      pull rate and run lengths, no link to what happens next; pulling at
+      random row by row would instead churn the queue and handicap the
+      control.
+    - **Exchange-time bound:** S0 and the chosen settings deciding at the
+      exchange timestamp with no reaction or order delay. Not tradable; it
+      shows what latency costs.
+    - Sensitivity for S0 and the chosen settings: order delay 0 / 500 µs,
+      pessimistic fills, rebates 0 / 0.20 / 0.32¢ and the break-even rebate.
+    - Diagnostics: trade-through fills avoided and queue fills lost (share of
+      S0's, against E11's bar), and the accuracy of the pulls by time to the
+      next mid move (≤ 0.3 ms is before our order or cancel can arrive).
+
+```bash
+# messages and books for the 11 March + 21 April days (as in E7), event signals
+for kind in messages book; do
+  rclone copy box:fin556/silver /dev/shm/fin556/silver_${kind/messages/msgs} --transfers 8 \
+    --include "nvda_2025031[7-9]_${kind}.parquet" --include "nvda_2025032*_${kind}.parquet" \
+    --include "nvda_2025033*_${kind}.parquet" --include "nvda_202504*_${kind}.parquet"
+done
+rclone copy box:fin556/signals /dev/shm/fin556/signals --include "*event10_signals.parquet"
+rclone copy box:fin556/signals_valid /dev/shm/fin556/signals_valid --include "*event10_signals.parquet"
+# time one March day first, then the full run
+python scripts/run_event_quoting.py --signals-valid /dev/shm/fin556/signals_valid \
+    --signals /dev/shm/fin556/signals --messages /dev/shm/fin556/silver_msgs \
+    --book /dev/shm/fin556/silver_book --out results/e12_profile --days 1 --jobs 1
+python scripts/run_event_quoting.py --signals-valid /dev/shm/fin556/signals_valid \
+    --signals /dev/shm/fin556/signals --messages /dev/shm/fin556/silver_msgs \
+    --book /dev/shm/fin556/silver_book --out results/e12 --jobs 6 2>&1 | tee e12.log
+```
+
 - **Results:** —
