@@ -4,13 +4,18 @@
 For every test day (April, out of sample) writes to --out:
 With --model-set train-only (ticket T9 step 0) it fits the same models on the
 training days only (models/train_only/) and exports the VALIDATION days, for
-tuning the backtest without touching April.
+tuning the backtest without touching April. With --event-gold as well (ticket
+T10 step 0) that includes the E10 direction models: they are refit on the
+training days of the event features with E10's settings, and check_event.csv
+should then match E10's valid.csv.
 
     nvda_<date>_signals.parquet           100 ms rows: pred_linear_<h>ms, pred_gbm_<h>ms
     nvda_<date>_event10_signals.parquet   every 10th book event: p_up_* (only with --event-gold
                                           and the E10 models)
     models.json                           which model made each column, training days,
                                           settings, file checksums, git commit
+    check.csv, check_event.csv            R^2 of the clock columns; accuracy and log loss of
+                                          the probability columns, on the exported days
 
 The features files must include capture_ts_ns (added in T8): rebuild the test
 days first if they were built before (see docs/experiments.md, T8 commands).
@@ -40,8 +45,9 @@ import pandas as pd  # noqa: E402
 from ofi.dataset import SPLIT, Split, list_days  # noqa: E402
 from ofi.labels import NEXT_COLS  # noqa: E402
 from ofi.schema import HORIZONS_MS  # noqa: E402
-from ofi.signals import (EVENT_SAMPLE, export_day, find_models, fit_final_linear,  # noqa: E402
-                         fit_train_only_gbm, models_manifest, r2_check, same_features)
+from ofi.signals import (EVENT_SAMPLE, direction_check, direction_files, export_day,  # noqa: E402
+                         find_models, fit_final_linear, fit_train_only_direction, fit_train_only_gbm,
+                         models_manifest, r2_check, same_features)
 
 
 def log(msg):
@@ -53,7 +59,8 @@ def main(argv=None) -> int:
     ap.add_argument("--gold", required=True, help="100 ms features for the export days (with capture_ts_ns)")
     ap.add_argument("--train-gold", help="100 ms features of the train + valid days, to refit missing linear "
                                          "models (default: --gold)")
-    ap.add_argument("--event-gold", help="event10 features for the export days (optional; needs the E10 models)")
+    ap.add_argument("--event-gold", help="event10 features for the export days (optional; needs the E10 models). "
+                    "With --model-set train-only it must also hold the training days (to refit them)")
     ap.add_argument("--out", default=str(ROOT / "data" / "signals"))
     ap.add_argument("--models", default=str(ROOT / "models"))
     ap.add_argument("--e4", help="E4 test.csv: ridge strength per horizon for refitting the linear models")
@@ -108,7 +115,22 @@ def main(argv=None) -> int:
             log(f"fitting LightGBM for {need} ms on {len(trained)} training days with E5's settings and rounds")
             fit_train_only_gbm(args.train_gold or args.gold, trained, need, args.models, models_dir, args.threads)
 
-    clock, event = find_models(models_dir, args.horizons, split)
+        if args.event_gold:
+            need = [p.name for p in direction_files(models_dir) if not p.exists()]
+            if need:
+                lost = sorted(set(trained) - set(list_days(args.event_gold, sample=EVENT_SAMPLE)))
+                if lost:
+                    print(f"error: no {EVENT_SAMPLE} features for the training days {lost} in {args.event_gold} "
+                          "(needed to refit the E10 models)", file=sys.stderr)
+                    return 2
+                try:
+                    log(f"fitting the E10 direction models on {len(trained)} training days with E10's settings")
+                    fit_train_only_direction(args.event_gold, trained, args.models, models_dir, args.threads)
+                except FileNotFoundError as e:
+                    print(f"error: {e}", file=sys.stderr)
+                    return 2
+
+    clock, event = find_models(models_dir, args.horizons, split, trained_on=trained)
     if not clock:
         print(f"error: no models found in {models_dir}", file=sys.stderr)
         return 2
@@ -151,6 +173,11 @@ def main(argv=None) -> int:
     check = r2_check(args.out, files["clock"], clock)
     check.to_csv(Path(args.out) / "check.csv", index=False)
     log("R2 on the exported days: " + ", ".join(f"{r.column} {r.r2_oos:.2%}" for r in check.itertuples()))
+    if use_event:
+        ce = direction_check(args.out, files["event"], event)
+        ce.to_csv(Path(args.out) / "check_event.csv", index=False)
+        log("direction on the exported days: " + ", ".join(
+            f"{r.column} acc {r.accuracy:.4f} log loss {r.log_loss:.4f}" for r in ce.itertuples()))
     log(f"done: {len(days)} day(s), {len(manifest['models'])} model columns; files and models.json in {args.out}")
     return 0
 

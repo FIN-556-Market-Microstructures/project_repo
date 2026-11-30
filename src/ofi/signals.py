@@ -23,6 +23,9 @@ Train-only models (--models/train_only, ticket T9 step 0): the same models fit
 on the training days only, for tuning the backtest on the validation days
 without touching April. The LightGBM ones reuse E5's settings and the number of
 rounds E5's early stopping chose, so they reproduce E5's validation models.
+The E10 direction models (ticket T10 step 0) are refit the same way: E10's
+logistic strength, LightGBM settings and rounds, on the training days of the
+event features, so they reproduce E10's validation-stage models.
 """
 import hashlib
 import subprocess
@@ -107,14 +110,81 @@ def fit_train_only_gbm(gold, days: Sequence[str], horizons: Sequence[int], final
     return paths
 
 
-def find_models(models_dir, horizons: Sequence[int], split: Split = SPLIT):
+DIRECTION_MODELS = ("qi_logit", "logit", "gbm")
+
+
+def direction_files(models_dir, sample: str = EVENT_SAMPLE) -> List[Path]:
+    d = Path(models_dir)
+    return [d / f"qi_logit_dir_{sample}.json", d / f"logit_dir_{sample}.json", d / f"gbm_dir_{sample}.txt"]
+
+
+def fit_train_only_direction(event_gold, days: Sequence[str], final_dir, models_dir, threads: int = 0,
+                             sample: str = EVENT_SAMPLE) -> List[Path]:
+    """The three E10 direction models refit on `days` only (T10 step 0):
+    queue imbalance alone (no penalty), the 38 features with E10's L2 strength,
+    and LightGBM with E10's settings and number of rounds, all read from the
+    final models in `final_dir`. E10's validation stage fit these on all
+    training rows (LightGBM with early stopping on validation, which picked
+    those rounds), and the fits are deterministic, so this reproduces it."""
+    from .models.gbm import GBMModel, fit_gbm
+    from .models.logit import LogitFit, fit_logit_z
+    from .models.ols import design
+    finals = direction_files(final_dir, sample)
+    lost = [p.name for p in finals if not p.exists()]
+    if lost:
+        raise FileNotFoundError(f"no final E10 models {lost} in {final_dir} (their settings are reused)")
+    df = load_days(event_gold, days, target="next_dir", features=FEATURES, extra=["ts_ns"], sample=sample)
+    y = (df["next_dir"] > 0).to_numpy(np.int8)
+    df["up"] = y
+    meta = {"target": "next_dir", "trained_on": list(days), "rows": len(df), "train_up_share": float(y.mean()),
+            "experiment": "E10 settings, refit on the training days only (T10 step 0)"}
+
+    def logistic(cols, alpha):
+        sc = Scaler().fit(df[cols])
+        return LogitFit(list(cols), sc, fit_logit_z(design(df[cols], sc), y, alpha), alpha, dict(meta))
+
+    out = direction_files(models_dir, sample)
+    logistic(["queue_imb"], 0.0).save(out[0])
+    logistic(FEATURES, float(LogitFit.load(finals[1]).alpha)).save(out[1])
+    final = GBMModel.load(finals[2])
+    params = {k: v for k, v in final.params.items() if k != "num_threads"}
+    m = fit_gbm(df, "up", FEATURES, None, params, final.booster.num_trees(), threads=threads, label_scale=1.0)
+    m.meta = {**meta, "rounds": final.booster.num_trees()}
+    m.save(out[2])
+    return out
+
+
+def direction_check(out_dir, files: Sequence[str], models: Sequence[SignalModel]) -> pd.DataFrame:
+    """Scores of every probability column over the exported event files, on
+    the rows E10 scored (next move known): accuracy, log loss, skill against
+    the training base rate (when the model records it), Brier, AUC. For
+    train-only models on the validation days this reproduces E10's valid.csv."""
+    from .classification import scores
+    cols = ["next_dir"] + [m.column for m in models]
+    df = pd.concat([pd.read_parquet(Path(out_dir) / f, columns=cols) for f in files], ignore_index=True)
+    df = df[df["next_dir"].notna()]
+    y = (df["next_dir"] > 0).to_numpy(np.float64)
+    rows = []
+    for m in models:
+        base = m.info.get("train_up_share")
+        r = scores(y, df[m.column].to_numpy(np.float64), base if base is not None else 0.5)
+        if base is None:
+            r["log_loss_skill"] = np.nan
+        rows.append({"column": m.column, **r})
+    return pd.DataFrame(rows)
+
+
+def find_models(models_dir, horizons: Sequence[int], split: Split = SPLIT,
+                trained_on: Optional[Sequence[str]] = None):
     """Load the clock models (linear, gbm per horizon) and, if present, the
-    event-time direction models. Returns (clock_models, event_models)."""
+    event-time direction models. Returns (clock_models, event_models).
+    trained_on: the days the models were fit on, when a model file doesn't
+    record it (default train + valid: the final models)."""
     from .models.gbm import GBMModel
     from .models.logit import LogitFit
     from .models.ols import LinearFit
     d = Path(models_dir)
-    trained = list(split.train + split.valid)
+    trained = list(trained_on) if trained_on is not None else list(split.train + split.valid)
     clock, event = [], []
     for h in horizons:
         p = d / f"linear_{h}ms.json"
@@ -137,14 +207,17 @@ def find_models(models_dir, horizons: Sequence[int], split: Split = SPLIT):
         if p.exists():
             m = LogitFit.load(p)
             event.append(SignalModel(f"p_up_{name}", "logit", m, p, "next_dir",
-                                     {"alpha": m.alpha, "trained_on": trained,
-                                      "experiment": "E10 (scripts/run_direction.py)"}))
+                                     {"alpha": m.alpha, "trained_on": m.meta.get("trained_on", trained),
+                                      "train_up_share": m.meta.get("train_up_share"),
+                                      "experiment": m.meta.get("experiment", "E10 (scripts/run_direction.py)")}))
     p = d / f"gbm_dir_{EVENT_SAMPLE}.txt"
     if p.exists():
         m = GBMModel.load(p)
         event.append(SignalModel("p_up_gbm", "gbm_classifier", m, p, "next_dir",
                                  {"params": _settings(m.params), "rounds": m.booster.num_trees(),
-                                  "trained_on": trained, "experiment": "E10 (scripts/run_direction.py)"}))
+                                  "trained_on": m.meta.get("trained_on", trained),
+                                  "train_up_share": m.meta.get("train_up_share"),
+                                  "experiment": m.meta.get("experiment", "E10 (scripts/run_direction.py)")}))
     for m in clock + event:
         check_inputs(m)
     return clock, event
