@@ -25,6 +25,7 @@ quotes from being picked off.
 | **Trade it: cross the spread** | Buy at the ask / sell at the bid on the strongest forecasts, exit after h ms; real fills, latency, fees | Loses on every day at every setting: the forecast covers ~1/10 of the cost | [E7a](results.md#e7a-crossing-the-spread) |
 | **Simulate posted orders** | Order-by-order queue simulator: our place in line, cancels, trade-throughs, latency | Exact against the rebuilt book: 63,918 / 63,918 | [E7b](results.md#e7b-fill-simulator), [demo](fill-demo.md) |
 | **Trade it: post quotes** | Quote both sides; with the signal, withdraw the side about to be picked off | No signal: −$15.4k/day. With signal: smaller loss only because it trades less; per share, no better | [E7c](results.md#e7c-quoting-with-vs-without-the-signal) |
+| **What would it take?** | Solve each E7 strategy for the fee, spread, accuracy or rebate at which it breaks even | Taking: loses even with free trading; would need 91% accuracy, not 55%. Quoting: needs a ~0.5¢ rebate, or to skip ~98% of the fills where the price moves through it | [E11](results.md#e11-break-even-map) |
 
 ## What we learned
 
@@ -50,6 +51,10 @@ quotes from being picked off.
    move is 0.0 ms. When the next move is more than 100 ms away, accuracy is
    close to a coin flip. How much of the edge a strategy can use depends on
    how fast it acts.
+7. **The gap is large, not marginal.** Crossing the spread would lose even
+   with zero fees; quoting needs a rebate of about 0.5¢ per share, 50% more
+   than the highest we tested. The losing fills are the ones where the price
+   moves through our quote: a signal would have to dodge almost all of them.
 
 ## Limitations
 

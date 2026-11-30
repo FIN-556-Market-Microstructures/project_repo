@@ -3,7 +3,8 @@
 What each experiment found. How each one was run (data, commands) is on the
 [Experiments](experiments.md) page. The backtest (E7) is complete for the
 100 ms signals. The event-time direction model (E10) is done and its
-probabilities are in the signal files; an event-time quoting test is next.
+probabilities are in the signal files. The break-even map (E11) shows what
+it would take for the strategies to pay; an event-time quoting test is next.
 
 ## Key findings so far
 
@@ -38,6 +39,8 @@ probabilities are in the signal files; an event-time quoting test is next.
 | Calibration | LightGBM's probabilities can be taken at face value: in every 5-point bucket the share that went up is within 1.6 points of the forecast | [E10](#e10-direction-of-the-next-price-move-event-time) |
 | What drives direction | Queue imbalance carries **41%** of LightGBM's split gain, OFI at level 1 over the last 10 ms another 16% | [E10](#e10-direction-of-the-next-price-move-event-time) |
 | Timing caveat | The confident forecasts are about moves that are about to happen anyway: the top 1% are 94.9% right, but the median time to that move is 0.0 ms. When the next move is more than 100 ms away, accuracy falls to 51–55%. Latency decides how much of this a strategy can use | [E10](#e10-direction-of-the-next-price-move-event-time) |
+| Break-even: taking | No fee or spread makes crossing pay: every model setting would lose even with **free trading** (break-even fee −0.7 to −1.4¢ per side). The linear model would need to call **91%** of moves right instead of 55%; trading the next mid change alone can't pay at any accuracy | [E11](#e11-break-even-map) |
+| Break-even: quoting | Quoting needs a rebate of **~0.5¢ per share** to break even, signal or not (we tested up to 0.32¢). Queue fills break even at ~0.32¢; trade-through fills lose 0.55¢. At 0.32¢ a signal would have to skip **97–99%** of trade-through fills, keeping every other fill | [E11](#e11-break-even-map) |
 
 ---
 
@@ -1069,3 +1072,127 @@ the data. The per-day files and models are in Box (`fin556/results/e10`,
 **Run:** course VM, full data (no `--every`), `--threads 32`, 40.8 min;
 tests 101 passed / 6 skipped. Probabilities exported to the signal files for
 the 21 April days in #50.
+
+## E11: Break-even map
+
+[How it was run](experiments.md#e11-break-even-map)
+
+What would it take for the E7 strategies to make money? Each break-even
+level is solved from the per-share costs and gains E7 measured on the April
+test days, holding everything else fixed. Costs as in E7: taker fee $0.0030
+per share each way, maker rebate $0.0020 (highest tested $0.0032). Full
+tables in `results/e11/` (Box `fin556/results/e11`).
+
+### Taking liquidity
+
+**Best model setting per horizon** (coverage = move captured / cost; all 30
+model settings in `taker_grid.csv`)
+
+| Horizon | Coverage, all settings | Best setting | Move captured | Cost (spread + fees) | Oracle's move: captured / needed | Break-even fee per side |
+|---|---|---|---|---|---|---|
+| 10 ms | 3–7% | LightGBM, top 0.1% | +0.22¢ | 3.01¢ | 4% / 53% | −1.09¢ |
+| 50 ms | 6–10% | Linear, top 0.1% | +0.22¢ | 2.34¢ | 3% / 30% | −0.76¢ |
+| 100 ms | 9–11% | Linear, top 0.1% | +0.28¢ | 2.46¢ | 3% / 29% | −0.79¢ |
+| 500 ms | 12–14% | LightGBM, top 0.1% | +0.51¢ | 3.53¢ | 4% / 29% | −1.21¢ |
+| 1 s | 8–14% | LightGBM, top 10% | +0.33¢ | 2.36¢ | 8% / 55% | −0.72¢ |
+
+For comparison, the oracle (trading on the actual move) covers 51–115% of
+its cost at 10 ms and 186–416% at 1 s.
+
+**Hit rate needed with the same move sizes** (chosen E7a settings, 1 s,
+top 0.1%)
+
+| Model | Spread at entry | Trades | Mean move | Cost | Hit rate | Needed |
+|---|---|---|---|---|---|---|
+| Linear | all | 5,045 | 3.65¢ | 2.60¢ | 55.3% | 91.0% |
+| Linear | 1 tick | 1,985 | 2.70¢ | 1.76¢ | 57.5% | 90.7% |
+| Linear | 2+ ticks | 3,060 | 4.19¢ | 3.14¢ | 54.0% | 91.1% |
+| LightGBM | all | 2,362 | 3.79¢ | 3.60¢ | 54.5% | over 100% |
+
+**Trading on the next mid change alone** (what E10 predicts): one change
+moves the mid half a tick (0.5¢), while a round trip costs at least 1.6¢
+(1-tick spread plus fees). Even a forecast that is always right would need
+a "hit rate" of 210% at a 1-tick spread: impossible.
+
+**Interpretation**
+
+- **No fee level saves it.** The break-even fee per side is negative for
+  all 30 model settings (−0.71¢ to −1.35¢): they would lose even if trading
+  were free, because the spread alone costs 5–24 times the move captured.
+- **No spread saves it.** The widest round-trip spread at which any setting
+  would pay is negative (at best −0.09¢): the exchange would have to pay us
+  to cross.
+- **Accuracy would have to jump, not improve.** With the same move sizes,
+  the linear model would need to call 91% of moves right instead of 55%;
+  LightGBM's chosen trades can't break even at any accuracy because their
+  spreads are so wide. Equivalently, the models capture 2–9% of the oracle's
+  move and would need 17–190%.
+- **E10's direction forecasts can't be used for taking at all**: the next
+  mid change is worth half a tick, a third of the cheapest round trip. They
+  can only help a strategy that earns the spread.
+
+### Posting quotes
+
+**Single posted orders (E7b)**: the rebate at which a fill breaks even
+(minus its 1 s markout)
+
+| Group | Fills | Edge at fill | Markout 1 s | Break-even rebate |
+|---|---|---|---|---|
+| **All** | 53,208 | +0.35¢ | −0.43¢ | **0.43¢** |
+| Filled when our turn in the queue came | 25,888 | +0.57¢ | −0.31¢ | 0.31¢ |
+| Filled because the price moved through us | 27,320 | +0.15¢ | −0.53¢ | 0.53¢ |
+| Queue ahead 1–200 shares | 11,566 | +0.32¢ | −0.39¢ | 0.39¢ |
+| Queue ahead 201–500 | 23,746 | +0.35¢ | −0.42¢ | 0.42¢ |
+| Queue ahead 501–1,000 | 13,178 | +0.38¢ | −0.42¢ | 0.42¢ |
+| Queue ahead 1,000–2,000 | 3,257 | +0.36¢ | −0.49¢ | 0.49¢ |
+| Queue ahead 2,000–5,000 | 1,022 | +0.37¢ | −0.79¢ | 0.79¢ |
+| Queue ahead > 5,000 | 361 | +0.34¢ | −1.09¢ | 1.09¢ |
+| Spread 1 tick | 40,631 | +0.34¢ | −0.43¢ | 0.43¢ |
+| Spread 2 ticks | 11,198 | +0.37¢ | −0.41¢ | 0.41¢ |
+| Spread 3+ ticks | 1,379 | +0.61¢ | −0.62¢ | 0.62¢ |
+
+**Quoting all day (E7c)**: every strategy, with or without the signal,
+needs a rebate of **0.49–0.51¢ per share** to break even (S0: 0.49¢; the
+chosen S1 strategies 0.51¢ linear, 0.49¢ LightGBM). At the highest rebate
+tested (0.32¢) they still lose $4,800–9,100 per day.
+
+**By fill type (E7c)**: fills from our turn in the queue need 0.30–0.32¢,
+fills from the price moving through us 0.55–0.58¢; the latter are 62–64% of
+the shares filled and earn almost nothing at the fill (+0.01¢).
+
+**Upper bound for a quoting signal**: suppose a signal could skip *every*
+fill where the price then moves through our quote, without losing any other
+fill (1 s markouts as the measure of trading P&L).
+
+| Strategy | Rebate | Net per share, all fills | Net, queue fills only | Trade-through fills it must skip |
+|---|---|---|---|---|
+| S0 | 0.20¢ | −0.26¢ | −0.12¢ | not enough even at 100% |
+| S0 | 0.32¢ | −0.14¢ | +0.00¢ | 99% |
+| S1 linear 10 ms top 50% | 0.32¢ | −0.16¢ | +0.01¢ | 98% |
+| S1 LightGBM 100 ms top 50% | 0.32¢ | −0.16¢ | +0.02¢ | 97% |
+
+**Interpretation**
+
+- **Quoting needs about half a cent per share more than the spread pays.**
+  The break-even rebate is 0.49–0.51¢ for every quoting strategy, 50% above
+  the highest rebate we tested. The signal doesn't change it: S1 trades less
+  but each share is no better, as E7c found.
+- **The trade-through fills are the problem.** Fills that come from waiting
+  our turn in the queue break even at about the highest rebate tested
+  (0.31–0.32¢). Fills that come from the price moving through us earn nothing
+  at the fill and lose 0.53–0.58¢ after it, and they are most of the volume.
+- **Even a perfect filter is barely enough.** At our 0.20¢ rebate, skipping
+  every trade-through fill still loses (the queue fills alone are −0.10 to
+  −0.12¢). At 0.32¢ a signal would have to avoid 97–99% of them and keep
+  every other fill. Avoiding a trade-through means knowing the next move
+  before it happens, and E10's confident forecasts are mostly about moves
+  less than a millisecond away: an event-time quoting test with realistic
+  delays would show how much of that is reachable, but the bar is very high.
+- **Longer queues are worse**, not better: behind more than 2,000 shares the
+  break-even rebate is 0.8–1.1¢, because we only get filled when the whole
+  queue is swept away.
+
+**Caveats:** each break-even level holds everything else fixed (in reality
+fewer fills change inventory and the closing trades); 1 s markouts stand in
+for trading P&L in the fill-type tables (they match E7c's net within about
+0.03¢ per share); one month of one stock; no market impact.

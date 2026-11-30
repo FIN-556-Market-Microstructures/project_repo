@@ -26,6 +26,7 @@ slippage and latency? Finding that it does not is also a valid result.
 | Hand-off | Signal files for the backtest: predictions per test day + `models.json` (T8) | :white_check_mark: Done: 21 April days × 234,000 rows, linear + LightGBM at 6 horizons, in Box `fin556/signals` ([signals](schema.md#signals-for-the-backtest)); plus the E10 probabilities at every 10th book event for the same days (#50) |
 | Costs | Backtest E7a: crossing the spread on the signals | :white_check_mark: Done: loses on every April day at every setting; the signal covers ~1/10 of the cost ([E7a](results.md#e7a-crossing-the-spread)) |
 | Costs | Backtest E7b–c: fill simulator; quoting with vs without the signal | :white_check_mark: Done: simulator exact on 32 days; quoting loses −$15k/day; the signal cuts the loss only by trading less ([E7c](results.md#e7c-quoting-with-vs-without-the-signal)) |
+| Costs | Break-even map: what fee, spread, accuracy or rebate each strategy would need (E11) | :white_check_mark: Done: taking loses even with free trading; quoting needs a ~0.5¢ rebate or a signal that skips ~98% of trade-through fills ([E11](results.md#e11-break-even-map)) |
 
 ## Where to read
 
