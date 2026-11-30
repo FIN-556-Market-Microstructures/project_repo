@@ -19,6 +19,7 @@ row to the index.
 | E8 | [C++ vs Python ITCH parser](#e8-c-vs-python-itch-parser) | :white_check_mark: Done | [E8](results.md#e8-c-vs-python-itch-parser) |
 | E9 | [Features on real data: build and sanity check](#e9-features-on-real-data-build-and-sanity-check) | :white_check_mark: Done | [E9](results.md#e9-features-on-real-data-build-and-sanity-check) |
 | E10 | [Direction of the next price move (event time)](#e10-direction-of-the-next-price-move-event-time) | :white_check_mark: Done (#43); probabilities in the signal files (#50) | [E10](results.md#e10-direction-of-the-next-price-move-event-time) |
+| E11 | [Break-even map](#e11-break-even-map) | :white_check_mark: Done | [E11](results.md#e11-break-even-map) |
 
 ---
 
@@ -514,3 +515,44 @@ python scripts/export_signals.py --gold /dev/shm/fin556/gold_t8 \
   April accuracy 61.6% (queue imbalance alone) to 63.8% (LightGBM), every
   step significant on 21 of 21 days, LightGBM well calibrated. The confident
   forecasts are mostly about moves less than a millisecond away.
+
+---
+
+## E11: Break-even map
+
+- **Question:** E7 showed every strategy loses. By how much, and what would
+  have to change for it to break even: lower fees, narrower spreads, a
+  higher rebate, a more accurate signal, or a signal that avoids the fills
+  that get picked off?
+- **Data:** the E7 results only (`results/e7a`, `e7b`, `e7c`: settings grids,
+  the chosen strategies' trades and fills, the simulator's 64,000 test
+  orders). No market data and no new simulation: each break-even level is
+  solved from the per-share costs and gains E7 measured, holding everything
+  else fixed.
+- **Spec** (`scripts/break_even.py`; costs as in E7: taker fee $0.0030 per
+  share each way, rebate $0.0020, highest rebate tested $0.0032):
+    1. **Taking liquidity** (E7a grid, 30 model settings plus oracle and
+       random): cost per share = round-trip spread paid + fees; coverage =
+       move captured / cost; break-even fee per side; widest round-trip
+       spread at which it would pay; share of the oracle's move captured vs
+       needed.
+    2. **Hit rate needed** for the chosen E7a settings with the same move
+       sizes and costs, by spread at entry; and the bound for trading the
+       next mid change alone (the E10 target).
+    3. **Posting quotes:** break-even rebate (= minus the 1 s markout) for
+       single posted orders by queue size, fill type, spread and time to fill
+       (E7b); for every E7c quoting strategy (from its net and rebates per
+       share); and by fill type for the chosen E7c strategies.
+    4. **Upper bound for a quoting signal:** if a signal could skip every fill
+       where the price then moves through our quote, at no other cost, would
+       quoting break even, and what share of those fills must it skip?
+- **Commands** (on any machine with the E7 results downloaded; seconds):
+
+```bash
+python scripts/break_even.py --results results --out results/e11
+```
+
+- **Results:** [E11](results.md#e11-break-even-map). Taking liquidity can't
+  break even at any fee, spread or achievable accuracy; quoting would need a
+  rebate of about 0.5¢ per share, or a signal that skips nearly every
+  trade-through fill at the highest rebate tested.
