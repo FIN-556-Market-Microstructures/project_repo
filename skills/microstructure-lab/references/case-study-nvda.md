@@ -34,6 +34,18 @@ licensed and not included; only aggregate results are given here.
 | **Post at the best bid/ask** and wait (fill simulator) | 82% filled within 10 s; half the spread earned at the fill (+0.35¢), then −0.42¢ per share 100 ms later: adverse selection, on every one of 32 days. 51% of fills came from the price moving through the quote |
 | **Quote both sides** all day (inventory ±500, $0.002 rebate) | −$15.4k per day, −0.29¢ per share on 5.2M shares per day |
 | **Quote with the signal** pulling the side about to be picked off (100 ms decisions) | A smaller daily loss, but only because it traded less. At equal volume: −$285/day (linear) and +$57/day (LightGBM), neither significant |
+| **Quote, re-deciding at every 10th book event** (no signal) | −$13.0k per day, −0.16¢ per share: deciding at book events nearly halves the loss per share, because quotes are repriced as soon as the book moves |
+| **Quote at book events with a direction probability** (pull on the top 1% most confident events) | +$167/day at equal volume (t = 4.0, 18 of 21 days), and better than the same pulls shifted in time: significant, but ~1% of the loss. 86% of the pulls came less than 0.3 ms before the move, too soon for an order or cancel (~0.27 ms after the event) to act on |
+| **The same quoting with no delay at all** (deciding at the exchange timestamp: not tradable) | −$7.3k per day; it would make ~$2.4k per day at a 0.32¢ rebate. Each 100 µs of order delay cost ~$1–2k per day |
+
+## What it would take (break-even map)
+
+| Strategy | Break-even | Reality |
+|---|---|---|
+| Cross the spread | negative fee for every setting: loses even with free trading; would need ~91% of moves called right | 55% |
+| Quote, 100 ms decisions | rebate 0.49¢ per share | 0.20¢ used, 0.32¢ highest tested |
+| Quote at book events | rebate 0.36¢ (0.29¢ with no delay at all) | as above |
+| Quote with a filter for "price moves through us" fills | at a 0.32¢ rebate, skip 97–99% of those fills while keeping every other fill | the best signal skipped 1% |
 
 ## Lessons
 
@@ -45,3 +57,9 @@ licensed and not included; only aggregate results are given here.
    so a signal must act faster than a 100 ms grid to avoid it.
 4. Always compare strategies at equal volume and against random and oracle
    benchmarks.
+5. For a market maker, speed and rebate tier matter far more than the
+   forecast: reacting at book events and cutting delay moved the result by
+   thousands of dollars a day; the best signal moved it by $167.
+6. Solve for the break-even level (fee, spread, rebate, accuracy) before
+   tuning a strategy: it shows whether the gap is a few percent or a factor
+   of ten.
