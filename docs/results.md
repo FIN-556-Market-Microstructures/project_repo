@@ -4,7 +4,8 @@ What each experiment found. How each one was run (data, commands) is on the
 [Experiments](experiments.md) page. The backtest (E7) is complete for the
 100 ms signals. The event-time direction model (E10) is done and its
 probabilities are in the signal files. The break-even map (E11) shows what
-it would take for the strategies to pay; an event-time quoting test is next.
+it would take for the strategies to pay, and event-time quoting (E12) tests
+the E10 signal where it should help most.
 
 ## Key findings so far
 
@@ -41,6 +42,9 @@ it would take for the strategies to pay; an event-time quoting test is next.
 | Timing caveat | The confident forecasts are about moves that are about to happen anyway: the top 1% are 94.9% right, but the median time to that move is 0.0 ms. When the next move is more than 100 ms away, accuracy falls to 51–55%. Latency decides how much of this a strategy can use | [E10](#e10-direction-of-the-next-price-move-event-time) |
 | Break-even: taking | No fee or spread makes crossing pay: every model setting would lose even with **free trading** (break-even fee −0.7 to −1.4¢ per side). The linear model would need to call **91%** of moves right instead of 55%; trading the next mid change alone can't pay at any accuracy | [E11](#e11-break-even-map) |
 | Break-even: quoting | Quoting needs a rebate of **~0.5¢ per share** to break even, signal or not (we tested up to 0.32¢). Queue fills break even at ~0.32¢; trade-through fills lose 0.55¢. At 0.32¢ a signal would have to skip **97–99%** of trade-through fills, keeping every other fill | [E11](#e11-break-even-map) |
+| Event-time quoting | Re-deciding quotes at book events instead of every 100 ms nearly halves the loss per share (−0.16¢ vs −0.29¢; −$13.0k vs −$15.4k a day); break-even rebate 0.36¢ instead of 0.49¢ | [E12](#e12-event-time-quoting-with-the-e10-probabilities) |
+| Signal value at book events | LightGBM pulling on its top 1% adds **+$167/day at equal volume** (t = 4.0, 18 of 21 days; +$194 vs a time-shifted control): significant but ~1% of the loss. It avoids 1% of trade-through fills; 86% of its pulls come < 0.3 ms before the move | [E12](#e12-event-time-quoting-with-the-e10-probabilities) |
+| Latency | With no delay at all, plain quoting loses only $7.3k/day and would make **~$2.4k/day at a 0.32¢ rebate**; each 100 µs of order delay costs ~$1–2k/day, ~10× the signal's value | [E12](#e12-event-time-quoting-with-the-e10-probabilities) |
 
 ---
 
@@ -1196,3 +1200,118 @@ fill (1 s markouts as the measure of trading P&L).
 fewer fills change inventory and the closing trades); 1 s markouts stand in
 for trading P&L in the fill-type tables (they match E7c's net within about
 0.03¢ per share); one month of one stock; no market impact.
+
+## E12: Event-time quoting with the E10 probabilities
+
+[How it was run](experiments.md#e12-event-time-quoting-with-the-e10-probabilities)
+
+E7c's quoting strategy, re-deciding at every 10th book event instead of every
+100 ms, with the E10 probabilities pulling the side about to be picked off.
+Settings chosen on March (train-only models) by **equal-volume gain** over
+plain quoting; April run once. 100 shares per side, inventory ±500, rebate
+$0.0020, closing fee $0.0030, capture time + 20 µs reaction + 85 µs order
+delay. Run time 36 min on the VM (6 jobs). Full tables in `results/e12/`
+(Box `fin556/results/e12`).
+
+**Chosen on March:** every model's best setting pulls on only its **top 1%**
+most confident rows (equal-volume gain on March: LightGBM +$205/day, queue
+imbalance +$71, logistic −$30). Wider settings lost at equal volume.
+
+**April: plain quoting (S0) vs the chosen settings**
+
+| Strategy | Net $/day | Shares/day | Net / share | Edge | Markout 1 s | Via trade-through | Break-even rebate |
+|---|---|---|---|---|---|---|---|
+| S0, decisions every 100 ms (E7c) | −15,368 | 5.24M | −0.29¢ | +0.24¢ | −0.46¢ | 62% | 0.49¢ |
+| **S0, decisions at book events** | **−12,956** | 8.26M | **−0.16¢** | +0.28¢ | −0.35¢ | 58% | **0.36¢** |
+| S1e LightGBM, top 1% | −12,690 | 8.20M | −0.15¢ | +0.28¢ | −0.35¢ | 58% | 0.35¢ |
+| S1e queue imbalance, top 1% | −12,120 | 7.84M | −0.15¢ | +0.29¢ | −0.35¢ | 57% | 0.35¢ |
+| S1e logistic, top 1% | −12,844 | 8.22M | −0.16¢ | +0.28¢ | −0.35¢ | 58% | 0.36¢ |
+
+Every strategy loses on every April day. S0 loses −$27.2k/day in the tariff
+week and −$9.6k on the other days.
+
+**The signal's value per April day** (equal volume = per-share difference ×
+the strategy's shares; shifted control = the same pulls shifted in time by a
+random offset, 5 offsets)
+
+| Strategy | Comparison | Mean $/day [95% CI] | t (days) | Days better |
+|---|---|---|---|---|
+| **LightGBM top 1%** | vs S0, equal volume | **+167 [+87, +246]** | **4.0** | 86% |
+| LightGBM top 1% | vs shifted control, equal volume | +194 [+117, +281] | 4.6 | 86% |
+| LightGBM top 1% | vs S0, at exchange time (no delay) | +223 [+126, +310] | 4.6 | 86% |
+| Queue imbalance top 1% | vs S0, equal volume | +175 [−50, +427] | 1.4 | 57% |
+| Queue imbalance top 1% | vs shifted control, equal volume | +248 [+35, +494] | 2.1 | 67% |
+| Logistic top 1% | vs S0, equal volume | +38 [−59, +118] | 0.8 | 81% |
+
+**Does the signal tell bad fills from good ones?** (trade-through fills
+avoided vs fills from our turn in the queue lost, as shares of S0's)
+
+| Pull rate | LightGBM: avoided / lost | Equal-volume gain | Queue imbalance: avoided / lost | Equal-volume gain |
+|---|---|---|---|---|
+| top 50% | 53% / 52% | −$186 | 58% / 52% | −$820 |
+| top 25% | 30% / 26% | +$198 | 38% / 30% | −$565 |
+| top 10% | 10% / 8% | +$336 (t 2.5) | 21% / 13% | −$183 |
+| top 1% | 1% / 0% | +$167 (t 4.0) | 7% / 3% | +$175 |
+
+**When are the pulls right?** (chosen LightGBM setting, by time from the
+event to the next mid move)
+
+| Time to next move | Share of pulls | Accuracy |
+|---|---|---|
+| ≤ 0.3 ms | 86% | 99% |
+| 0.3–1 ms | 6% | 93% |
+| 1–10 ms | 3% | 87% |
+| 10–100 ms | 2% | 81% |
+| > 100 ms | 4% | 66% |
+
+**Latency** (S0, net $/day; the signal adds about +$0.2k/day at every
+setting)
+
+| Setting | Net $/day | Net / share | Break-even rebate | Net at a 0.32¢ rebate |
+|---|---|---|---|---|
+| At the exchange, no delay (not tradable) | −7,295 | −0.09¢ | **0.29¢** | **+$2,449** |
+| Capture time + 20 µs, order delay 0 µs | −11,360 | −0.14¢ | 0.34¢ | −$1,590 |
+| Capture time + 20 µs, order delay 85 µs (base) | −12,956 | −0.16¢ | 0.36¢ | −$3,040 |
+| Capture time + 20 µs, order delay 500 µs | −16,543 | −0.20¢ | 0.40¢ | −$6,430 |
+| Base, fills only on trade-through (pessimistic) | −15,369 | −0.25¢ | 0.45¢ | — |
+
+**Interpretation**
+
+- **Deciding at book events is worth more than the signal.** Plain quoting
+  re-decided at every 10th book event loses $2.4k a day less than when it
+  decides every 100 ms, and per share it nearly halves the loss (−0.16¢ vs
+  −0.29¢): quotes are repriced as soon as the book moves, so fewer stale
+  quotes get hit. Its break-even rebate falls from 0.49¢ to 0.36¢.
+- **For the first time, the signal has a significant value, but it is tiny.**
+  LightGBM pulling on its 1% most confident events adds +$167 a day at equal
+  volume (t = 4.0, better on 18 of 21 days) and beats the same pulls shifted
+  in time (+$194, t = 4.6), so it is not just trading less. But that is about
+  1% of the daily loss, about 0.002¢ per share: it moves the break-even
+  rebate from 0.357¢ to 0.355¢. The gain comes from ordinary days (+$209/day)
+  and disappears in the tariff week (−$9/day).
+- **The signal can't tell bad fills from good ones, except at the extreme.**
+  Pulling on half the events avoids 53% of trade-through fills but also loses
+  52% of the fills from our turn in the queue, and loses money at equal
+  volume. Only the top 1–10% of forecasts discriminate a little (10% avoided
+  vs 8% lost at the top 10%). E11's bar was 97–99% avoided while keeping
+  every other fill; the best setting avoids 1%.
+- **The confident forecasts are about moves that are almost already
+  happening.** 86% of LightGBM's pulls come less than 0.3 ms before the next
+  mid move (and they are 99% right). Our order or cancel reaches the exchange
+  about 0.27 ms after the event, so most of these can't be cancelled in time.
+  The value at real latency (+$167) is still most of the value with no delay
+  at all (+$223), so the benefit probably comes from *not posting* new or
+  repriced quotes into a book that is about to move, rather than from
+  cancelling resting ones.
+- **Speed is the lever.** The same quoting with no delays loses only $7.3k a
+  day, and at the highest rebate we tested (0.32¢) it would make about
+  $2.4k a day. Each 100 µs of order delay costs roughly $1–2k a day, about
+  ten times what the signal adds. For this stock, a market maker's edge would
+  come from latency and rebate tier, not from forecasting the next move with
+  these features.
+
+**Caveats:** decisions at every 10th book event, not every event (E10 was
+trained on every 10th); 100-share orders with no market impact; back-of-queue
+fills (the pessimistic rule is shown); one month; the per-fill file was not
+saved (the VM's disk was full; every table was, and the summary was rebuilt
+from them with `--resummarize`).

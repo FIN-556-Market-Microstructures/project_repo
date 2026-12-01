@@ -20,7 +20,7 @@ row to the index.
 | E9 | [Features on real data: build and sanity check](#e9-features-on-real-data-build-and-sanity-check) | :white_check_mark: Done | [E9](results.md#e9-features-on-real-data-build-and-sanity-check) |
 | E10 | [Direction of the next price move (event time)](#e10-direction-of-the-next-price-move-event-time) | :white_check_mark: Done (#43); probabilities in the signal files (#50) | [E10](results.md#e10-direction-of-the-next-price-move-event-time) |
 | E11 | [Break-even map](#e11-break-even-map) | :white_check_mark: Done | [E11](results.md#e11-break-even-map) |
-| E12 | [Event-time quoting with the E10 probabilities](#e12-event-time-quoting-with-the-e10-probabilities) | :hourglass: Step 0 done (March event signals in Box); quoting backtest code ready, run pending | — |
+| E12 | [Event-time quoting with the E10 probabilities](#e12-event-time-quoting-with-the-e10-probabilities) | :white_check_mark: Done | [E12](results.md#e12-event-time-quoting-with-the-e10-probabilities) |
 
 ---
 
@@ -645,4 +645,12 @@ python scripts/run_event_quoting.py --signals-valid /dev/shm/fin556/signals_vali
     --book /dev/shm/fin556/silver_book --out results/e12 --jobs 6 2>&1 | tee e12.log
 ```
 
-- **Results:** —
+- **Run** (course VM, 36 min, 6 jobs): every simulation and table finished, then
+  saving the per-fill file failed on the VM's full disk (the disk is shared;
+  our files are 1.3 GB of it). `summary.md` was rebuilt from the saved tables
+  with `--resummarize`, writing to `/dev/shm`; the script now saves the summary
+  first. Results in Box `fin556/results/e12`.
+- **Results:** [E12](results.md#e12-event-time-quoting-with-the-e10-probabilities).
+  Deciding at book events nearly halves plain quoting's loss per share; the
+  LightGBM signal adds a significant but tiny +$167/day at equal volume; with
+  no delays the same quoting would profit at a 0.32¢ rebate.
