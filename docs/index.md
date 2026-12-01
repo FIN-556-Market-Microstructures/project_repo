@@ -27,6 +27,7 @@ slippage and latency? Finding that it does not is also a valid result.
 | Costs | Backtest E7a: crossing the spread on the signals | :white_check_mark: Done: loses on every April day at every setting; the signal covers ~1/10 of the cost ([E7a](results.md#e7a-crossing-the-spread)) |
 | Costs | Backtest E7b–c: fill simulator; quoting with vs without the signal | :white_check_mark: Done: simulator exact on 32 days; quoting loses −$15k/day; the signal cuts the loss only by trading less ([E7c](results.md#e7c-quoting-with-vs-without-the-signal)) |
 | Costs | Break-even map: what fee, spread, accuracy or rebate each strategy would need (E11) | :white_check_mark: Done: taking loses even with free trading; quoting needs a ~0.5¢ rebate or a signal that skips ~98% of trade-through fills ([E11](results.md#e11-break-even-map)) |
+| Costs | Event-time quoting with the E10 probabilities (T10, E12) | :white_check_mark: Done: deciding at book events nearly halves the loss per share; the signal adds a significant but tiny +$167/day; with no delays quoting would profit at a 0.32¢ rebate ([E12](results.md#e12-event-time-quoting-with-the-e10-probabilities)) |
 
 ## Where to read
 

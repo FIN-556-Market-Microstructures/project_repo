@@ -26,6 +26,7 @@ quotes from being picked off.
 | **Simulate posted orders** | Order-by-order queue simulator: our place in line, cancels, trade-throughs, latency | Exact against the rebuilt book: 63,918 / 63,918 | [E7b](results.md#e7b-fill-simulator), [demo](fill-demo.md) |
 | **Trade it: post quotes** | Quote both sides; with the signal, withdraw the side about to be picked off | No signal: −$15.4k/day. With signal: smaller loss only because it trades less; per share, no better | [E7c](results.md#e7c-quoting-with-vs-without-the-signal) |
 | **What would it take?** | Solve each E7 strategy for the fee, spread, accuracy or rebate at which it breaks even | Taking: loses even with free trading; would need 91% accuracy, not 55%. Quoting: needs a ~0.5¢ rebate, or to skip ~98% of the fills where the price moves through it | [E11](results.md#e11-break-even-map) |
+| **Quote at book events** | Re-decide at every 10th book event with the E10 probabilities; settings chosen on March at equal volume; random-timing control; zero-latency bound | Plain quoting: −$13.0k/day (−0.16¢/share, vs −0.29¢ at 100 ms). Signal: **+$167/day** at equal volume, significant but ~1% of the loss. With no delays: **+$2.4k/day** at a 0.32¢ rebate | [E12](results.md#e12-event-time-quoting-with-the-e10-probabilities) |
 
 ## What we learned
 
@@ -52,9 +53,15 @@ quotes from being picked off.
    close to a coin flip. How much of the edge a strategy can use depends on
    how fast it acts.
 7. **The gap is large, not marginal.** Crossing the spread would lose even
-   with zero fees; quoting needs a rebate of about 0.5¢ per share, 50% more
-   than the highest we tested. The losing fills are the ones where the price
-   moves through our quote: a signal would have to dodge almost all of them.
+   with zero fees; quoting needs a rebate of about 0.5¢ per share (0.36¢ when
+   it re-decides at book events, E12), more than the highest we tested. The
+   losing fills are the ones where the price moves through our quote: a
+   signal would have to dodge almost all of them.
+8. **Speed beats prediction for a market maker.** Re-deciding quotes at book
+   events nearly halves the loss per share, and removing all delays
+   would make quoting profitable at the top rebate tier. The best signal,
+   used at book events, adds a statistically real but tiny gain: its
+   confident calls are about moves less than 0.3 ms away, too soon to act on.
 
 ## Limitations
 
@@ -67,11 +74,13 @@ quotes from being picked off.
 
 ## What's next
 
-- **Event-time quoting:** use the E10 probabilities (now in the signal
-  files) to decide at each book event, not every 100 ms, which addresses why
-  the signal didn't help in E7c. It has to act after a realistic delay and
-  report results by time to the next move, so that gains from moves under
-  1 ms away aren't counted as reachable.
+- **Every book event, not every 10th:** E12 decided at every 10th event; the
+  features exist at all events, but the models would need retraining on them.
+- **Latency as the research question:** E12 shows the market maker's result
+  depends mostly on speed; a finer latency grid (with a realistic model of
+  co-location) would say how fast is fast enough.
+- **Other stocks:** a smaller-tick and a less liquid stock, to see whether
+  "predictable but not tradable" holds generally.
 
 Everything is reproducible from the repository; [Experiments](experiments.md)
 has the exact commands, [Results](results.md) the full tables.
