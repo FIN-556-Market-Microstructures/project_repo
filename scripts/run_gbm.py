@@ -34,6 +34,7 @@ import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
+from ofi.schema import file_prefix, set_prefix  # noqa: E402,F401
 
 from ofi.dataset import SPLIT, Split, list_days, load_days  # noqa: E402
 from ofi.evaluation import Dataset, evaluate, evaluate_by_day  # noqa: E402
@@ -79,7 +80,9 @@ def main(argv=None) -> int:
     ap.add_argument("--threads", type=int, default=32, help="LightGBM threads (shared machine: don't use all)")
     ap.add_argument("--shap-rows", type=int, default=200_000)
     ap.add_argument("--days", nargs=3, metavar=("TRAIN", "VALID", "TEST"), help="(tests only) custom days")
+    ap.add_argument("--prefix", help="file name prefix: the lower-case ticker, e.g. amd (default: $OFI_PREFIX or nvda)")
     args = ap.parse_args(argv)
+    set_prefix(args.prefix)
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 

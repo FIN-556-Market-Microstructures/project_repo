@@ -36,6 +36,7 @@ import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
+from ofi.schema import file_prefix, set_prefix  # noqa: E402,F401
 
 from backtest.queue import LevelStats, Levels, level_events  # noqa: E402
 from backtest.quoting import OrderCache, QuoteParams, run_quoting  # noqa: E402
@@ -51,7 +52,7 @@ def log(msg):
 
 
 def signal_days(folder):
-    return sorted(m.group(1) for p in Path(folder).iterdir() if (m := re.fullmatch(r"nvda_(\d{8})_signals\.parquet", p.name)))
+    return sorted(m.group(1) for p in Path(folder).iterdir() if (m := re.fullmatch(rf"{file_prefix()}_(\d{{8}})_signals\.parquet", p.name)))
 
 
 def config_name(c):
@@ -68,7 +69,7 @@ def make_configs(models, horizons, withdraw):
 
 def cutoffs(folder, days, configs):
     cols = sorted({f"pred_{c['model']}_{c['h']}ms" for c in configs if c["model"]})
-    df = pd.concat([pd.read_parquet(Path(folder) / f"nvda_{d}_signals.parquet", columns=cols) for d in days])
+    df = pd.concat([pd.read_parquet(Path(folder) / f"{file_prefix()}_{d}_signals.parquet", columns=cols) for d in days])
     return {c["name"]: float(df[f"pred_{c['model']}_{c['h']}ms"].abs().quantile(1 - c["w"]))
             for c in configs if c["model"]}
 
@@ -76,11 +77,11 @@ def cutoffs(folder, days, configs):
 def day_job(day, sig_dir, msg_dir, book_dir, cut, configs, variants, keep):
     """All strategies on one day. variants: list of (label, QuoteParams, config names to run)."""
     t0 = time.time()
-    m = pd.read_parquet(Path(msg_dir) / f"nvda_{day}_messages.parquet", columns=MSG_COLS)
+    m = pd.read_parquet(Path(msg_dir) / f"{file_prefix()}_{day}_messages.parquet", columns=MSG_COLS)
     lv = Levels.from_events(level_events(m, LevelStats()))
     del m
-    book = Book.from_frame(pd.read_parquet(Path(book_dir) / f"nvda_{day}_book.parquet", columns=BOOK_COLS))
-    sig = pd.read_parquet(Path(sig_dir) / f"nvda_{day}_signals.parquet")
+    book = Book.from_frame(pd.read_parquet(Path(book_dir) / f"{file_prefix()}_{day}_book.parquet", columns=BOOK_COLS))
+    sig = pd.read_parquet(Path(sig_dir) / f"{file_prefix()}_{day}_signals.parquet")
     caches = {}
     rows, fills = [], []
     for label, params, names in variants:
@@ -168,7 +169,9 @@ def main(argv=None) -> int:
     ap.add_argument("--stop", default="15:59:00")
     ap.add_argument("--latency-grid-us", nargs="*", type=float, default=[0, 500])
     ap.add_argument("--jobs", type=int, default=6)
+    ap.add_argument("--prefix", help="file name prefix: the lower-case ticker, e.g. amd (default: $OFI_PREFIX or nvda)")
     args = ap.parse_args(argv)
+    set_prefix(args.prefix)
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     out = Path(args.out)

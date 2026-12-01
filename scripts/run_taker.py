@@ -29,11 +29,11 @@ import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
+from ofi.schema import file_prefix, set_prefix  # noqa: E402,F401
 
 from backtest.taker import BOOK_COLS, Book, Costs, day_summary, simulate  # noqa: E402
 
 MODELS = ("linear", "gbm")
-DAY_RE = r"nvda_(\d{8})_signals\.parquet$"
 
 
 def log(msg):
@@ -42,7 +42,7 @@ def log(msg):
 
 def signal_days(folder) -> list:
     import re
-    return sorted(m.group(1) for p in Path(folder).iterdir() if (m := re.search(DAY_RE, p.name)))
+    return sorted(m.group(1) for p in Path(folder).iterdir() if (m := re.search(rf"{file_prefix()}_(\d{{8}})_signals\.parquet$", p.name)))
 
 
 def close_ns(day: str) -> int:
@@ -50,8 +50,8 @@ def close_ns(day: str) -> int:
 
 
 def load_day(folder, book_dir, day):
-    sig = pd.read_parquet(Path(folder) / f"nvda_{day}_signals.parquet")
-    bp = Path(book_dir) / f"nvda_{day}_book.parquet"
+    sig = pd.read_parquet(Path(folder) / f"{file_prefix()}_{day}_signals.parquet")
+    bp = Path(book_dir) / f"{file_prefix()}_{day}_book.parquet"
     if not bp.exists():
         raise SystemExit(f"no silver book for {day}: {bp}")
     return sig, Book.from_frame(pd.read_parquet(bp, columns=BOOK_COLS))
@@ -60,7 +60,7 @@ def load_day(folder, book_dir, day):
 def cutoffs(folder, days, horizons, quantiles) -> pd.DataFrame:
     """|prediction| and |actual move| cut-offs per (model, h, q) from the given days."""
     cols = [f"pred_{m}_{h}ms" for m in MODELS for h in horizons] + [f"ret_{h}ms" for h in horizons]
-    df = pd.concat([pd.read_parquet(Path(folder) / f"nvda_{d}_signals.parquet", columns=cols) for d in days])
+    df = pd.concat([pd.read_parquet(Path(folder) / f"{file_prefix()}_{d}_signals.parquet", columns=cols) for d in days])
     rows = []
     for h in horizons:
         ok = df[f"ret_{h}ms"].notna()
@@ -133,7 +133,9 @@ def main(argv=None) -> int:
     ap.add_argument("--fee", type=float, default=0.0030)
     ap.add_argument("--size", type=int, default=100)
     ap.add_argument("--seed", type=int, default=556)
+    ap.add_argument("--prefix", help="file name prefix: the lower-case ticker, e.g. amd (default: $OFI_PREFIX or nvda)")
     args = ap.parse_args(argv)
+    set_prefix(args.prefix)
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     out = Path(args.out)

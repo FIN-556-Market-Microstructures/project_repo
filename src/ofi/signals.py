@@ -38,7 +38,7 @@ import numpy as np
 import pandas as pd
 
 from .dataset import SPLIT, Scaler, Split, day_path, load_days
-from .schema import FEATURE_COLS, HORIZONS_MS, label_col
+from .schema import FEATURE_COLS, HORIZONS_MS, file_prefix, label_col
 
 FEATURES = [c for c in FEATURE_COLS if c not in ("ofi", "trade_sign")]       # the 38 used by every final model
 BASE_COLS = ["ts_ns", "capture_ts_ns", "symbol", "bid_px_1", "bid_sz_1", "ask_px_1", "ask_sz_1", "mid", "spread"]
@@ -256,7 +256,8 @@ def signal_frame(feats: pd.DataFrame, models: Sequence[SignalModel], labels: Seq
 
 
 def export_day(gold, day: str, models: Sequence[SignalModel], out_dir, sample: str = "100ms",
-               labels: Sequence[str] = LABELS, prefix: str = "nvda") -> Path:
+               labels: Sequence[str] = LABELS, prefix: Optional[str] = None) -> Path:
+    prefix = prefix or file_prefix()
     feats = pd.read_parquet(day_path(gold, day, sample, prefix))
     sig = signal_frame(feats, models, labels)
     tag = "" if sample == "100ms" else f"_{sample}"
@@ -266,7 +267,7 @@ def export_day(gold, day: str, models: Sequence[SignalModel], out_dir, sample: s
     return path
 
 
-def same_features(gold_a, gold_b, day: str, sample: str = "100ms", prefix: str = "nvda") -> float:
+def same_features(gold_a, gold_b, day: str, sample: str = "100ms", prefix: Optional[str] = None) -> float:
     """Largest difference in the 38 features between two builds of the same day
     (0.0 = identical). Guards against a rebuilt file drifting from the one the
     models were evaluated on."""

@@ -24,7 +24,7 @@ from typing import Dict, List, Optional, Sequence
 import numpy as np
 import pandas as pd
 
-from .schema import FEATURE_COLS, HORIZONS_MS, label_col
+from .schema import FEATURE_COLS, HORIZONS_MS, file_prefix, label_col
 
 FILE_RE = re.compile(r"features_(?P<prefix>[a-z0-9]+)_(?P<date>\d{8})_(?P<sample>[0-9a-z]+)\.parquet$")
 
@@ -105,8 +105,10 @@ def walk_forward(days: Sequence[str], train_days: int, valid_days: int, test_day
 
 # --------------------------------------------------------------------------- loading
 
-def list_days(folder, sample: str = "100ms", prefix: str = "nvda") -> List[str]:
-    """Dates with a gold file features_<prefix>_<date>_<sample>.parquet in `folder`."""
+def list_days(folder, sample: str = "100ms", prefix: Optional[str] = None) -> List[str]:
+    """Dates with a gold file features_<prefix>_<date>_<sample>.parquet in `folder`
+    (prefix: the lower-case ticker; default file_prefix())."""
+    prefix = prefix or file_prefix()
     out = []
     for p in Path(folder).iterdir():
         m = FILE_RE.search(p.name)
@@ -115,13 +117,14 @@ def list_days(folder, sample: str = "100ms", prefix: str = "nvda") -> List[str]:
     return sorted(out)
 
 
-def day_path(folder, day: str, sample: str = "100ms", prefix: str = "nvda") -> Path:
+def day_path(folder, day: str, sample: str = "100ms", prefix: Optional[str] = None) -> Path:
+    prefix = prefix or file_prefix()
     return Path(folder) / f"features_{prefix}_{day}_{sample}.parquet"
 
 
 def load_days(folder, days: Sequence[str], target: Optional[str] = None,
               features: Optional[Sequence[str]] = None, extra: Sequence[str] = ("ts_ns", "mid", "spread"),
-              sample: str = "100ms", prefix: str = "nvda", every: int = 1,
+              sample: str = "100ms", prefix: Optional[str] = None, every: int = 1,
               float32: bool = True) -> pd.DataFrame:
     """Load whole days into one DataFrame, with a `date` column.
 
