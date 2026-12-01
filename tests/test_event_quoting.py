@@ -161,3 +161,21 @@ def test_run_event_quoting_end_to_end(tmp_path):
     assert (pulls.right / pulls.pulls > 0.6).all()                    # the planted signal is right
     s = (out / "summary.md").read_text(encoding="utf-8")
     assert "equal volume" in s and "trade-through" in s
+
+    # rebuilding the report from the saved per-day results gives the same tables (after a crash while saving)
+    first = {f: (out / f).read_text(encoding="utf-8") for f in ("summary.md", "compare.csv", "fills_avoided.csv",
+                                                               "pull_accuracy.csv", "rebates.csv", "test_grid.csv")}
+    for f in first:
+        (out / f).unlink()
+    res = subprocess.run([sys.executable, str(ROOT / "scripts" / "run_event_quoting.py"),
+                          "--signals-valid", str(dirs["sv"]), "--signals", str(dirs["st"]),
+                          "--messages", "unused", "--book", "unused", "--out", str(out),
+                          "--models", "gbm", "logit", "--withdraw", "0.5", "0.1", "--shifts", "2",
+                          "--stop", "09:30:09", "--resummarize"], capture_output=True, text=True)
+    assert res.returncode == 0, res.stdout[-3000:] + res.stderr[-3000:]
+    import io
+    for f, text in first.items():
+        if f.endswith(".csv"):        # per-day results went through a CSV: last-digit rounding only
+            pd.testing.assert_frame_equal(pd.read_csv(out / f), pd.read_csv(io.StringIO(text)), rtol=1e-9)
+        else:
+            assert (out / f).read_text(encoding="utf-8") == text, f

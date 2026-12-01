@@ -115,6 +115,21 @@ def pull_accuracy(sig, config, day, pa, pb):
     return rows
 
 
+def accuracy_from_signals(sig_dir, days, cut, configs):
+    """Pull accuracy for every S1e setting from the signal files alone (the
+    pulls depend only on p_up and the cut-offs, not on the simulation)."""
+    acc = []
+    for d in days:
+        sig = pd.read_parquet(sig_path(sig_dir, d),
+                              columns=["next_dir", "next_dt_ms"] + sorted({f"p_up_{c['model']}" for c in configs
+                                                                           if c["model"]}))
+        for c in configs:
+            if c["model"]:
+                pa, pb = pull_masks(sig, c["model"], cut[c["name"]])
+                acc += pull_accuracy(sig, c["name"], d, pa, pb)
+    return pd.DataFrame(acc)
+
+
 def day_job(day, sig_dir, msg_dir, book_dir, cut, specs, keep, accuracy):
     """All runs on one day. specs: (variant, params, config, model, w, shift k or None)."""
     t0 = time.time()
@@ -263,6 +278,9 @@ def main(argv=None) -> int:
     ap.add_argument("--latency-grid-us", nargs="*", type=float, default=[0, 500])
     ap.add_argument("--shifts", type=int, default=SHIFTS)
     ap.add_argument("--days", type=int, help="(profiling) only the first N March days, then stop")
+    ap.add_argument("--resummarize", action="store_true",
+                    help="no simulation: rebuild every table and summary.md from --out's test_by_day.csv, "
+                         "chosen.csv and cutoffs.csv (e.g. after a crash while saving)")
     ap.add_argument("--jobs", type=int, default=6)
     args = ap.parse_args(argv)
     if hasattr(sys.stdout, "reconfigure"):
@@ -280,6 +298,18 @@ def main(argv=None) -> int:
     configs = [{"name": "S0", "model": None, "w": None}] + \
               [{"name": s1_name(m, w), "model": m, "w": w} for m in args.models for w in args.withdraw]
     s1_names = [c["name"] for c in configs if c["model"]]
+    if args.resummarize:
+        need = [f for f in ("test_by_day.csv", "chosen.csv", "cutoffs.csv") if not (out / f).exists()]
+        if need:
+            raise SystemExit(f"--resummarize needs {need} in {out}")
+        cut = pd.read_csv(out / "cutoffs.csv").set_index("config")["cutoff"].to_dict()
+        tday = pd.read_csv(out / "test_by_day.csv", dtype={"date": str})
+        chosen = pd.read_csv(out / "chosen.csv")
+        log(f"rebuilding the report from {out}: {len(tday):,} runs on {tday.date.nunique()} April days")
+        acc = accuracy_from_signals(args.signals, tdays, cut, configs)
+        report(out, args, params, vdays, tdays, tday, chosen, s1_names, acc, [])
+        log(f"done in {(time.time() - t0) / 60:.1f} min; results in {out}")
+        return 0
     cut = cutoffs(args.signals_valid, vdays, args.models, args.withdraw)
     pd.Series(cut, name="cutoff").rename_axis("config").to_csv(out / "cutoffs.csv")
     log(f"{len(vdays)} validation days, {len(tdays)} test days, {len(configs)} strategies; {params}")
@@ -317,6 +347,17 @@ def main(argv=None) -> int:
               for c in sorted(keep)]
     tday, fills, acc = run_days(tdays, args.signals, args, cut, specs, keep, True, "test")
     tday.to_csv(out / "test_by_day.csv", index=False)
+    report(out, args, params, vdays, tdays, tday, chosen, s1_names, acc, fills)
+    log(f"done in {(time.time() - t0) / 60:.1f} min; results in {out}")
+    return 0
+
+
+# --------------------------------------------------------------------------- report
+
+def report(out, args, params, vdays, tdays, tday, chosen, s1_names, acc, fills):
+    """Every April table and summary.md from the per-day runs; the large
+    fills file last, so a full disk can't lose the summary."""
+    keep = {"S0", *chosen.config}
     tgrid = rq.aggregate(tday, ["variant", "config"])
     tgrid.to_csv(out / "test_grid.csv", index=False)
     cmp = compare_all(tday, s1_names, list(chosen.config), args.shifts)
@@ -335,16 +376,16 @@ def main(argv=None) -> int:
         reb.append(row)
     reb = pd.DataFrame(reb)
     reb.to_csv(out / "rebates.csv", index=False)
-    if fills:
-        pd.concat(fills, ignore_index=True).to_parquet(out / "fills_chosen.parquet", index=False)
     md = summary_md(params, vdays, tdays, chosen, tgrid, cmp, av, at, reb)
     (out / "summary.md").write_text(md, encoding="utf-8")
     print("\n" + md)
-    log(f"done in {(time.time() - t0) / 60:.1f} min; results in {out}")
-    return 0
+    if fills:
+        try:
+            pd.concat(fills, ignore_index=True).to_parquet(out / "fills_chosen.parquet", index=False)
+        except OSError as e:
+            (out / "fills_chosen.parquet").unlink(missing_ok=True)
+            log(f"warning: could not save fills_chosen.parquet ({e}); everything else is saved")
 
-
-# --------------------------------------------------------------------------- report
 
 def usd(x):
     return "—" if pd.isna(x) else f"{x:+,.0f}"
