@@ -72,14 +72,14 @@ def test_pull_accuracy_buckets():
     assert rows.loc["no move before close", "pulls"] == 1
 
 
-def _day(dirs, day, m0, rng, sig_dir):
+def _day(dirs, day, m0, rng, sig_dir, prefix="nvda"):
     from ofi.book import rebuild
     shift = (pd.Timestamp(f"{day} 09:30", tz="America/New_York").value
              - pd.Timestamp("20250203 09:30", tz="America/New_York").value)
     m = m0.assign(ts_ns=m0.ts_ns + shift, capture_ts_ns=m0.capture_ts_ns + shift)
-    m.to_parquet(dirs["msgs"] / f"nvda_{day}_messages.parquet", index=False)
+    m.to_parquet(dirs["msgs"] / f"{prefix}_{day}_messages.parquet", index=False)
     bk = pd.concat(rebuild([m]), ignore_index=True)
-    bk.to_parquet(dirs["book"] / f"nvda_{day}_book.parquet", index=False)
+    bk.to_parquet(dirs["book"] / f"{prefix}_{day}_book.parquet", index=False)
     book = Book.from_frame(bk[BOOK_COLS])
     mid = book.mid(np.arange(len(book.ts)))
     # every 10th book event, with the direction of the next mid change (as E10's labels)
@@ -97,7 +97,7 @@ def _day(dirs, day, m0, rng, sig_dir):
     for mdl in ("gbm", "logit"):
         sig[f"p_up_{mdl}"] = np.clip(informed + rng.normal(0, 0.15, len(ts)), 0.01, 0.99)
     sig["next_dir"], sig["next_dt_ms"] = nxt_dir, nxt_dt
-    sig.to_parquet(dirs[sig_dir] / f"nvda_{day}_event10_signals.parquet", index=False)
+    sig.to_parquet(dirs[sig_dir] / f"{prefix}_{day}_event10_signals.parquet", index=False)
     return sig, book, Levels.from_events(level_events(m, LevelStats()))
 
 

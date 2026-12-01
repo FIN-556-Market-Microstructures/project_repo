@@ -47,6 +47,7 @@ import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
+from ofi.schema import file_prefix, set_prefix  # noqa: E402,F401
 sys.path.insert(0, str(ROOT / "scripts"))
 
 import run_quoting as rq  # noqa: E402  (E7c helpers: aggregate, compare, MSG_COLS, TARIFF, REBATES)
@@ -64,11 +65,11 @@ log = rq.log
 
 def signal_days(folder):
     return sorted(m.group(1) for p in Path(folder).iterdir()
-                  if (m := re.fullmatch(r"nvda_(\d{8})_event10_signals\.parquet", p.name)))
+                  if (m := re.fullmatch(rf"{file_prefix()}_(\d{{8}})_event10_signals\.parquet", p.name)))
 
 
 def sig_path(folder, day):
-    return Path(folder) / f"nvda_{day}_event10_signals.parquet"
+    return Path(folder) / f"{file_prefix()}_{day}_event10_signals.parquet"
 
 
 def s1_name(model, w):
@@ -133,10 +134,10 @@ def accuracy_from_signals(sig_dir, days, cut, configs):
 def day_job(day, sig_dir, msg_dir, book_dir, cut, specs, keep, accuracy):
     """All runs on one day. specs: (variant, params, config, model, w, shift k or None)."""
     t0 = time.time()
-    m = pd.read_parquet(Path(msg_dir) / f"nvda_{day}_messages.parquet", columns=rq.MSG_COLS)
+    m = pd.read_parquet(Path(msg_dir) / f"{file_prefix()}_{day}_messages.parquet", columns=rq.MSG_COLS)
     lv = Levels.from_events(level_events(m, LevelStats()))
     del m
-    book = Book.from_frame(pd.read_parquet(Path(book_dir) / f"nvda_{day}_book.parquet", columns=BOOK_COLS))
+    book = Book.from_frame(pd.read_parquet(Path(book_dir) / f"{file_prefix()}_{day}_book.parquet", columns=BOOK_COLS))
     sig = pd.read_parquet(sig_path(sig_dir, day))
     caches, rows, fills, acc = {}, [], [], []
     for variant, params, config, model, w, k in specs:
@@ -282,7 +283,9 @@ def main(argv=None) -> int:
                     help="no simulation: rebuild every table and summary.md from --out's test_by_day.csv, "
                          "chosen.csv and cutoffs.csv (e.g. after a crash while saving)")
     ap.add_argument("--jobs", type=int, default=6)
+    ap.add_argument("--prefix", help="file name prefix: the lower-case ticker, e.g. amd (default: $OFI_PREFIX or nvda)")
     args = ap.parse_args(argv)
+    set_prefix(args.prefix)
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     out = Path(args.out)

@@ -29,6 +29,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
+from ofi.schema import file_prefix, set_prefix  # noqa: E402,F401
 
 
 def log(day: str, msg: str):
@@ -117,12 +118,13 @@ def main(argv=None) -> int:
     ap.add_argument("--drop-edges-min", type=float, default=0.0)
     ap.add_argument("--keep-every", type=int, default=1,
                     help="keep every n-th row after building (labels use all rows); file tag gets n, e.g. event10")
-    ap.add_argument("--prefix", default="nvda")
+    ap.add_argument("--prefix", help="file name prefix: the lower-case ticker, e.g. amd (default: $OFI_PREFIX or nvda)")
     ap.add_argument("--work", default="/dev/shm/fin556/features_work", help="scratch folder (RAM by default)")
     ap.add_argument("--jobs", type=int, default=1)
     ap.add_argument("--rclone", default="rclone")
     ap.add_argument("--force", action="store_true", help="rebuild even if the output exists")
     args = ap.parse_args(argv)
+    args.prefix = set_prefix(args.prefix)
 
     try:
         days = available_days(args)

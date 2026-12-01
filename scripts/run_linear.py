@@ -31,6 +31,7 @@ import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
+from ofi.schema import file_prefix, set_prefix  # noqa: E402,F401
 
 from ofi.dataset import SPLIT, Scaler, Split, list_days, load_days  # noqa: E402
 from ofi.evaluation import Dataset, evaluate, evaluate_by_day  # noqa: E402
@@ -94,7 +95,9 @@ def main(argv=None) -> int:
     ap.add_argument("--every", type=int, default=1, help="use every n-th row (1 = all; >1 for quick runs)")
     ap.add_argument("--days", nargs=3, metavar=("TRAIN", "VALID", "TEST"),
                     help="(tests only) comma-separated day lists instead of the frozen split")
+    ap.add_argument("--prefix", help="file name prefix: the lower-case ticker, e.g. amd (default: $OFI_PREFIX or nvda)")
     args = ap.parse_args(argv)
+    set_prefix(args.prefix)
     if hasattr(sys.stdout, "reconfigure"):              # summary has β, ², — (Windows consoles choke)
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 

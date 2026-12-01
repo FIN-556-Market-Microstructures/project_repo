@@ -32,6 +32,7 @@ import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
+from ofi.schema import file_prefix, set_prefix  # noqa: E402,F401
 
 from backtest.queue import ASK, BID, NEVER, LevelStats, Levels, level_events, simulate_order, to_ticks  # noqa: E402
 from backtest.taker import BOOK_COLS, Book  # noqa: E402
@@ -47,7 +48,7 @@ def log(msg):
 
 
 def days_in(folder, kind):
-    return sorted(m.group(1) for p in Path(folder).iterdir() if (m := re.fullmatch(rf"nvda_(\d{{8}})_{kind}\.parquet", p.name)))
+    return sorted(m.group(1) for p in Path(folder).iterdir() if (m := re.fullmatch(rf"{file_prefix()}_(\d{{8}})_{kind}\.parquet", p.name)))
 
 
 def book_size_at(book: Book, i: int, side: int, price_ticks: int):
@@ -61,11 +62,11 @@ def book_size_at(book: Book, i: int, side: int, price_ticks: int):
 def run_day(day, args, rng):
     t0 = time.time()
     st = LevelStats()
-    m = pd.read_parquet(Path(args.messages) / f"nvda_{day}_messages.parquet", columns=MSG_COLS)
+    m = pd.read_parquet(Path(args.messages) / f"{file_prefix()}_{day}_messages.parquet", columns=MSG_COLS)
     lv = Levels.from_events(level_events(m, st))
     del m
     prep_s = time.time() - t0
-    book = Book.from_frame(pd.read_parquet(Path(args.book) / f"nvda_{day}_book.parquet", columns=BOOK_COLS))
+    book = Book.from_frame(pd.read_parquet(Path(args.book) / f"{file_prefix()}_{day}_book.parquet", columns=BOOK_COLS))
 
     open_ns = pd.Timestamp(f"{day} {args.start}", tz="America/New_York").value
     close_ns = pd.Timestamp(f"{day} {args.end}", tz="America/New_York").value
@@ -145,7 +146,9 @@ def main(argv=None) -> int:
     ap.add_argument("--start", default="09:35:00", help="earliest order time (ET)")
     ap.add_argument("--end", default="15:55:00", help="latest order time (ET)")
     ap.add_argument("--seed", type=int, default=556)
+    ap.add_argument("--prefix", help="file name prefix: the lower-case ticker, e.g. amd (default: $OFI_PREFIX or nvda)")
     args = ap.parse_args(argv)
+    set_prefix(args.prefix)
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     out = Path(args.out)

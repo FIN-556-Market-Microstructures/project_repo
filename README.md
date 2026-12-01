@@ -6,7 +6,7 @@
 
 This is a group project for FIN 556 at the University of Illinois Urbana-Champaign.
 
-We study whether changes in buying and selling pressure in the order book can help predict stock price movements over the next few milliseconds to a few seconds. We will start with NVIDIA (NVDA), then consider extending the analysis to other stocks.
+We study whether changes in buying and selling pressure in the order book can help predict stock price movements over the next few milliseconds to a few seconds, using every Nasdaq message for NVIDIA (NVDA) over 61 trading days (3 Feb – 30 Apr 2025). The pipeline can be rerun for any other Nasdaq stock (see [Another stock](#another-stock)).
 
 An order book shows outstanding buy and sell orders at different prices. Order flow imbalance measures changes in buying and selling pressure as orders are added, canceled, or executed.
 
@@ -16,17 +16,37 @@ Can order flow imbalance help predict short-term price changes? If so, does the 
 
 Our price measure is the mid-price: the average of the best available buy price and sell price.
 
-## Planned Approach
+## What We Found
 
-- Create synthetic order book data for one stock to test our code before using real market data. The synthetic data generation script is included in the repository so that team members can reproduce the test data.
-- Process the market data in manageable chunks, starting with NVDA.
-- Build order flow imbalance and trade-sign features to measure order activity and buying or selling direction.
-- Start with a simple regression, then compare it with a gradient-boosted model.
-- Test predictions over horizons ranging from milliseconds to a few seconds.
-- Evaluate whether any predictive advantage survives trading costs, slippage, and execution latency.
-- Explore additional order book features and market conditions if time permits.
+**Short-term moves are predictable, but not tradable with these signals.** The full story is on one page: the [project summary](https://fin-556-market-microstructures.github.io/project_repo/summary/).
 
-Finding that a predictive advantage disappears after trading costs is also a valid research result.
+- **Prediction works, modestly and consistently.** LightGBM on 38 order book features explains 2.1% of the mid change 10 ms ahead and calls 68% of moves right; at book events it calls the direction of the next move 64% of the time, every test day. Queue imbalance beats order flow imbalance as a predictor.
+- **Crossing the spread loses**, even with free trading: the forecasts are worth about a tenth of the cost.
+- **Posting quotes loses to adverse selection.** Our order-level fill simulator (exact on 63,918 of 63,918 checks) shows quotes earn the spread and then give more back within 100 ms.
+- **For a market maker, speed beats prediction.** Re-deciding quotes at book events nearly halves the loss per share; with no delays the same quoting would profit at the top rebate tier; the best signal adds a significant but tiny +$167/day.
+
+## Where Things Are
+
+| What | Where |
+|---|---|
+| Results, findings, every table | [Results](docs/results.md) · [Project summary](docs/summary.md) |
+| Each experiment's question, settings and exact commands | [Experiments](docs/experiments.md) |
+| Data formats | [Shared schema](docs/schema.md) |
+| Setting up a new machine (Python, Box via rclone) | [Run on a new machine](docs/new-machine.md) |
+| Interactive demo of the fill simulator | [Fill simulator demo](docs/fill-demo.md) |
+| The tools as a Claude skill | [Claude skill](docs/skill.md), `skills/microstructure-lab/` |
+| How the work was split into tasks | `tickets/` (one file per task, T0–T11) |
+| Code | `parser/` ITCH parser (C++ and Python), `src/streamer` data reader, `src/ofi` book, features, models, statistics, `src/backtest` taker, queue simulator, quoting; `scripts/` one script per experiment |
+
+Market data is licensed for the course: it lives in the team's Box folder, never in this repository. Only the small synthetic test files in `data/synthetic/` are committed.
+
+## Another Stock
+
+`scripts/run_stock.py` reruns the whole study (raw captures → E3 … E12) for any Nasdaq ticker, with the same split and settings, working in RAM and saving each finished stage to Box so it can resume. `scripts/compare_stocks.py` then puts the headline numbers side by side. See [Another stock](docs/second-stock.md).
+
+```bash
+python scripts/run_stock.py AMD --plan          # every stage and command, nothing run
+```
 
 ## Getting Started
 

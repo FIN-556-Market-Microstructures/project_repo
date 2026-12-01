@@ -33,6 +33,29 @@ Predictors. Windows are trailing, (t - w, t]:
 
 If you add a feature, add it to FEATURE_COLS so everyone can see it.
 """
+import os
+import re as _re
+
+PREFIX_ENV = "OFI_PREFIX"
+
+
+def file_prefix() -> str:
+    """File-name prefix of every data file: the lower-case ticker (default nvda).
+
+    Set it with --prefix on any pipeline script (or $OFI_PREFIX); worker
+    processes inherit it. Files are named <prefix>_<date>_messages.parquet,
+    features_<prefix>_<date>_<sample>.parquet, <prefix>_<date>_signals.parquet."""
+    return os.environ.get(PREFIX_ENV, "nvda").lower()
+
+
+def set_prefix(prefix) -> str:
+    """Use `prefix` (e.g. "amd") for this process and its workers; None keeps the current one."""
+    if prefix:
+        if not _re.fullmatch(r"[a-z0-9]+", prefix.lower()):
+            raise ValueError(f"prefix must be letters and digits (the lower-case ticker), got {prefix!r}")
+        os.environ[PREFIX_ENV] = prefix.lower()
+    return file_prefix()
+
 
 # Horizons in milliseconds. The label column for each is label_col(h).
 HORIZONS_MS = [10, 50, 100, 500, 1000, 5000]
