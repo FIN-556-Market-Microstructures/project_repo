@@ -1,0 +1,11 @@
+# LaTeX build files (main.pdf itself is committed)
+*.aux
+*.bbl
+*.blg
+*.fls
+*.fdb_latexmk
+*.out
+*.toc
+*.synctex.gz
+build.log
+main.log
