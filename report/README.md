@@ -8,7 +8,7 @@
 2. Overleaf: **New Project → Upload Project**, choose the zip.
 3. Compiler: pdfLaTeX (the default). Bibliography: BibTeX (the default).
 
-Placeholders to fill in: the team member names (title page) and the "Tools and AI assistance" appendix.
+Placeholder to fill in: the "Tools and AI assistance" appendix.
 
 ## Build locally
 
