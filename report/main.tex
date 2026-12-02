@@ -62,7 +62,10 @@ the spread but gives it all back to traders who know more. A queue-by-queue fill
 against the rebuilt book on 63,918 of 63,918 checks, shows where the money goes. Working backwards, we
 show what it would take to break even, and find that for a market maker in this stock speed matters
 about ten times more than the forecast: reacting at every book event and removing delays move the result
-by thousands of dollars a day, while the best signal adds \$167.
+by thousands of dollars a day, while the best signal adds \$167. Along the way we built two reusable
+tools: pcapmbo, an open-source library that turns raw Nasdaq network captures into standard order-book
+events, and a Claude skill that carries our tools and lessons to anyone testing a trading idea on
+order-book data.
 \end{abstract}
 
 % =================================================================
@@ -94,6 +97,7 @@ maker, how fast you react matters far more than how well you predict.
 The rest of the report follows the order in which we found things out: the data (Section~\ref{sec:data}),
 the forecasts (Section~\ref{sec:predict}), the attempts to trade them (Section~\ref{sec:trade}), what it
 would take to make money (Section~\ref{sec:take}), and what it all means (Section~\ref{sec:discussion}).
+Section~\ref{sec:tools} describes the two tools we built along the way and released for others to use.
 
 % =================================================================
 \section{From raw messages to an order book}
@@ -483,6 +487,121 @@ where being early to reprice matters most \citep{cartea2015}.
 \end{itemize}
 
 % =================================================================
+\section{What we built along the way}
+\label{sec:tools}
+
+The findings above rest on a good deal of infrastructure. Two pieces of it are useful beyond this
+project, so we packaged them for others: an open-source library that turns raw exchange network captures
+into standard order-book events, and an AI assistant skill that carries our tools and lessons to any
+order-book dataset.
+
+\subsection{pcapmbo: from raw network captures to order-book events}
+
+\paragraph{The problem.} The data we were given is not a tidy file of exchange messages. It is a
+recording of the network traffic itself: packet captures, compressed and split into 10-minute files,
+with every packet wrapped in Ethernet, IP and UDP headers and Nasdaq's MoldUDP64 sequencing. Most open
+order-book tools start one step later, from ITCH files the exchange or a vendor has already cleaned up.
+Our course parsers solved this for the project, but their output was a project-specific CSV.
+
+\paragraph{The library.} \href{https://github.com/FIN-556-Market-Microstructures/pcapmbo}{pcapmbo} is
+the team's open-source answer: a Rust core with a Python API, released under the Apache-2.0 licence
+(version 0.1, alpha). One call streams a capture into analysis-ready records:
+\begin{itemize}[leftmargin=*]
+  \item \textbf{Raw captures in.} It reads plain or compressed pcap files and unwraps the network layers.
+        It follows MoldUDP64 sequence numbers, reports any gaps, and drops the duplicate packets sent on
+        Nasdaq's redundant feed lines. It also carries the feed session across rotated files: the bug we
+        found in our own parser, where each new file looked like a fresh session and wiped the book.
+  \item \textbf{The order book's memory.} It decodes all of ITCH 5.0 and tracks every resting order, so
+        each execution, cancellation and deletion carries the side and price of the order it hit. That is
+        exactly the information our queue simulator needs.
+  \item \textbf{Standard events out.} Its output follows the market-by-order (MBO) schema of DBN, the
+        open format Databento uses for this kind of data. Each record is an add, cancel, trade or fill,
+        delivered either as Arrow record batches or as DBN files, which pandas, polars and Databento's
+        own tools all read.
+  \item \textbf{Both clocks.} Every record keeps the exchange timestamp and the moment the capture saw the
+        packet. That pair is what let us measure the 167\us{} feed delay this report depends on.
+\end{itemize}
+
+\paragraph{Checked, and fast.} On a 10-minute capture at the open (1.1~GB compressed, 45 million
+messages), pcapmbo's output for NVDA, Apple and Tesla matched an independent parser on every field of
+all 1,618,385 rows, including the side and price taken from the order book. It found no gaps, no
+duplicate packets and no malformed messages. It decodes the file as fast as the C++ parser, at a
+fraction of the memory (Figure~\ref{fig:parsers}). Its tests never touch real market data: a generator
+builds synthetic captures byte by byte, covering every ITCH message type and the cases decoders tend to
+get wrong, such as sequence gaps, duplicate packets, session changes, truncated frames and files split
+mid-session. The output is checked against a reference mapper written separately in Python, and the DBN
+files against Databento's own decoder.
+
+\begin{figure}[!htb]
+\centering
+\includegraphics[width=\linewidth]{figures/parsers.pdf}
+\caption{Time and memory to decode the same capture (NVDA, Apple and Tesla, order book on), on an Apple
+M4 Pro laptop. pcapmbo matches the C++ parser's speed with a fraction of its memory; the second pcapmbo
+row also builds the full MBO output.}
+\label{fig:parsers}
+\end{figure}
+
+\paragraph{Inside this project.} The study itself uses the same steps in project form. The course's C++
+parser (byte-for-byte identical to the Python reference, 16 times faster) feeds a data reader that
+streams messages, book states and trades in one shared format, in time order and in batches small enough
+for any machine. An order-book module then replays the messages into the top five levels after every
+change. Its quality checks (crossed books, orders of unknown origin) stayed at zero on all 61 days, and
+the fill simulator agreed with it on every one of 63,918 queue checks.
+
+\subsection{A Claude skill: our tools and lessons for any order book}
+
+\paragraph{What it is.} A \emph{skill} is a folder of instructions and scripts that an AI assistant such
+as Claude loads when a task calls for it. We packaged this project's tested code and lessons as one, so
+that the assistant becomes a careful research partner for anyone working with order-book data, not only
+NVDA's. It ships with five tools (Table~\ref{tab:skill}), each a thin command-line wrapper around the
+code that produced this report.
+
+\begin{table}[!htb]
+\centering\small
+\begin{tabularx}{\linewidth}{>{\raggedright\arraybackslash}p{30mm}X}
+\toprule
+Tool & What it does \\
+\midrule
+Rebuild the book & Order-by-order messages to the top five levels after every change, with data-quality
+counts. Conversions from Nasdaq ITCH and the academic LOBSTER format are documented. \\
+Make features & Order flow imbalance, queue imbalance and the other features of this study, with forward
+labels, sampled on a clock or at book events. \\
+Evaluate a forecast & R\textsuperscript{2} against the training mean, Diebold--Mariano tests, per-day
+wins, a whole-day bootstrap, and the check that kills most strategies: is the move bigger than half the
+spread? \\
+Generate orders & A schedule of posted orders with realistic feed and order delays, with or without a
+forecast steering them. \\
+Simulate fills & The queue simulator of Section~\ref{sec:trade}: fills, waiting times, trade-through
+fills, and markouts that measure adverse selection. \\
+\bottomrule
+\end{tabularx}
+\caption{The tools in the Claude skill.}
+\label{tab:skill}
+\end{table}
+
+\paragraph{The checklist.} The most distinctive part is not code but a 21-point checklist for reviewing a
+high-frequency backtest, written from the mistakes this project avoided or caught. It covers:
+\begin{itemize}[leftmargin=*]
+  \item deciding on data before it could have arrived, and ignoring order latency;
+  \item tuning on the test period;
+  \item trading at the mid-price instead of paying the spread, and leaving out fees;
+  \item assuming a posted order fills when the price merely touches it, and ignoring adverse selection;
+  \item crediting a strategy for trading less, and comparing without random and perfect-foresight
+        benchmarks;
+  \item testing significance on rows instead of days.
+\end{itemize}
+Asked to review someone's backtest, the assistant works through every item, reruns what it can with the
+simulator, and gives a plain verdict on whether the strategy still makes money. Our NVDA results come
+with it as reference magnitudes: if someone's numbers on a similar stock are far better, the checklist
+says where to look first.
+
+\paragraph{Safe and tested.} The skill contains no market data, only ten seconds of synthetic messages
+for trying the tools, and its instructions tell the assistant to keep licensed data private. Its tests
+run every tool on the synthetic data and check that the packaged version works outside our repository.
+They also confirm that its fill simulator gives exactly the same fills as the backtest's. It installs
+into Claude Code or the Claude apps, and any other assistant can follow its instructions directly.
+
+% =================================================================
 \section{Conclusion}
 
 Order flow does predict the next price move in NVIDIA: modestly, consistently and with trustworthy
@@ -532,6 +651,15 @@ and a documented command. The project website has the full results tables, an in
 of the fill simulator, and a guide to running the study on a new machine. The market data is licensed
 for the course and is not included; only aggregate results are published. The figures in this report
 are generated from the results tables by \texttt{scripts/make\_report\_figures.py}.
+
+\begin{itemize}[leftmargin=*]
+  \item \textbf{Project repository and website:}
+        \url{https://github.com/FIN-556-Market-Microstructures/project_repo},
+        \url{https://fin-556-market-microstructures.github.io/project_repo/}
+  \item \textbf{pcapmbo:} \url{https://github.com/FIN-556-Market-Microstructures/pcapmbo}
+  \item \textbf{Claude skill:} \texttt{skills/microstructure-lab/} in the project repository; packaged
+        with \texttt{python scripts/package\_skill.py}.
+\end{itemize}
 
 \section{Tools and AI assistance}
 \textit{[Team to complete: describe how AI coding assistants were used, as required by the course.]}

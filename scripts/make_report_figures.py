@@ -346,8 +346,39 @@ def fig_levers(res: Path, out: Path):
     save(fig, out, "levers")
 
 
+# E8 benchmark (docs/results.md, "Third parser: pcapmbo"): one 10-minute Nasdaq capture, NVDA + AAPL + TSLA,
+# order book on, Apple M4 Pro. Recorded numbers, not market data.
+PARSERS = [("Python reference parser", 53.4, 4550, MUTED),
+           ("C++ build of the same parser", 3.5, 77, ORANGE),
+           ("pcapmbo, ITCH decoding", 3.3, 17, BLUE),
+           ("pcapmbo, MBO records", 3.4, 365, BLUE)]
+
+
+def fig_parsers(res: Path, out: Path):
+    fig, (a, b) = plt.subplots(1, 2, figsize=(W, 2.0), sharey=True, gridspec_kw={"wspace": 0.08})
+    y = np.arange(len(PARSERS))[::-1]
+    for ax, k, unit, title in ((a, 1, "s", "Wall time (seconds, log scale)"),
+                               (b, 2, "MB", "Peak memory (MB, log scale)")):
+        vals = np.array([p[k] for p in PARSERS], dtype=float)
+        cols = [p[3] for p in PARSERS]
+        ax.set_xscale("log")
+        lo = 1 if unit == "s" else 8
+        ax.hlines(y, lo, vals, color=cols, lw=1.6, zorder=2)
+        dot(ax, vals, y, cols, size=40)
+        for yi, v in zip(y, vals):
+            label = f"{v:,.1f} s" if unit == "s" else (f"{v / 1000:.2f} GB" if v >= 1000 else f"{v:,.0f} MB")
+            ax.text(v * 1.25, yi, label, va="center", fontsize=7.5, color=INK)
+        ax.set_xlim(lo, vals.max() * 6)
+        ax.set_xlabel(title)
+        ax.grid(axis="y", visible=False)
+        ax.xaxis.set_major_formatter(matplotlib.ticker.FuncFormatter(lambda v, _: f"{v:,.0f}"))
+    a.set_yticks(y, [p[0] for p in PARSERS])
+    a.set_title("Decoding one 10-minute Nasdaq capture (1.1 GB, 45 million messages)")
+    save(fig, out, "parsers")
+
+
 FIGURES = [fig_r2_horizon, fig_importance, fig_days, fig_direction, fig_costs, fig_markouts, fig_waterfall,
-           fig_breakeven, fig_levers]
+           fig_breakeven, fig_levers, fig_parsers]
 
 
 def main(argv=None) -> int:
