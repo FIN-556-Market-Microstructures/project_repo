@@ -42,10 +42,10 @@ Market data is licensed for the course: it lives in the team's Box folder, never
 
 ## Another Stock
 
-`scripts/run_stock.py` reruns the whole study (raw captures → E3 … E12) for any Nasdaq ticker, with the same split and settings, working in RAM and saving each finished stage to Box so it can resume. `scripts/compare_stocks.py` then puts the headline numbers side by side. See [Another stock](docs/second-stock.md).
+`scripts/run_stock.py` reruns the whole study (raw captures → E3 … E12) for any Nasdaq ticker, with the same split and settings, working in RAM and saving each finished stage to Box so it can resume. `scripts/compare_stocks.py` then puts the headline numbers side by side. See [Another stock](docs/second-stock.md). **To run it, follow the step-by-step ticket [T11](tickets/T11-second-stock.md)** (set up for INTC: setup, one-day trial, full run, comparison).
 
 ```bash
-python scripts/run_stock.py AMD --plan          # every stage and command, nothing run
+python scripts/run_stock.py INTC --plan --pcaps /db_pcaps/xnas_pcaps --parser-bin ./itch_parser   # every stage and command, nothing run
 ```
 
 ## Getting Started

@@ -64,6 +64,8 @@ box:fin556/<ticker>/
 
 ## Running it
 
+The step-by-step runbook, set up for **INTC** (the chosen second stock: a large-tick stock), is ticket [T11](../tickets/T11-second-stock.md). The commands, in short:
+
 On the course VM, with the repository, the Python environment and rclone set
 up (see [Run on a new machine](new-machine.md)):
 
