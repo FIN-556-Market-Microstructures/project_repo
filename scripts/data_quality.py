@@ -145,6 +145,7 @@ def main(argv=None) -> int:
             print("| " + " | ".join(f"{v:,}" if isinstance(v, (int, np.integer)) else str(v)
                                     for v in r) + " |")
     if args.csv:
+        Path(args.csv).parent.mkdir(parents=True, exist_ok=True)
         df.drop(columns=["by_type"]).to_csv(args.csv, index=False)
         print(f"\nwrote {args.csv}")
 
