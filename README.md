@@ -6,7 +6,7 @@
 
 This is a group project for FIN 556 at the University of Illinois Urbana-Champaign.
 
-We study whether changes in buying and selling pressure in the order book can help predict stock price movements over the next few milliseconds to a few seconds, using every Nasdaq message for NVIDIA (NVDA) over 61 trading days (3 Feb – 30 Apr 2025). The pipeline can be rerun for any other Nasdaq stock (see [Another stock](#another-stock)).
+We study whether changes in buying and selling pressure in the order book can help predict stock price movements over the next few milliseconds to a few seconds, using every Nasdaq message for NVIDIA (NVDA) over 61 trading days (3 Feb – 30 Apr 2025), then repeat the whole study on Tesla (TSLA) to check the findings carry over. The pipeline can be rerun for any other Nasdaq stock (see [Another stock](#another-stock)).
 
 An order book shows outstanding buy and sell orders at different prices. Order flow imbalance measures changes in buying and selling pressure as orders are added, canceled, or executed.
 
@@ -24,6 +24,7 @@ Our price measure is the mid-price: the average of the best available buy price 
 - **Crossing the spread loses**, even with free trading: the forecasts are worth about a tenth of the cost.
 - **Posting quotes loses to adverse selection.** Our order-level fill simulator (exact on 63,918 of 63,918 checks) shows quotes earn the spread and then give more back within 100 ms.
 - **For a market maker, speed beats prediction.** Re-deciding quotes at book events nearly halves the loss per share; with no delays the same quoting would profit at the top rebate tier; the best signal adds a significant but tiny +$167/day.
+- **The conclusion holds for a second stock.** Rerun on TSLA (spread almost never one tick), prediction is as good or better (67% direction accuracy), and trading loses by more: TSLA's quoting would need a 1.2¢ rebate even with no delays at all. See [Second stock: TSLA](#second-stock-tsla).
 
 ## Where Things Are
 
@@ -45,8 +46,9 @@ Market data is licensed for the course: it lives in the team's Box folder, never
 `scripts/run_stock.py` reruns the whole study (raw captures → E3 … E12) for any Nasdaq ticker, with the same split and settings, working in RAM and saving each finished stage to Box so it can resume. `scripts/compare_stocks.py` then puts the headline numbers side by side. See [Another stock](docs/second-stock.md).
 
 ```bash
-python scripts/run_stock.py AMD --plan          # every stage and command, nothing run
+python scripts/run_stock.py TSLA --plan --pcaps /db_pcaps/xnas_pcaps --parser-bin ./itch_parser   # every stage and command, nothing run
 ```
+
 ### Second stock: TSLA
 
 The whole study rerun on Tesla (TSLA), same 61 days, split and settings ([#65](https://github.com/FIN-556-Market-Microstructures/project_repo/issues/65)). TSLA is a liquid large-cap like NVDA but much higher-priced, so its spread is almost never one tick (1.3% of April book events, vs 63.5% for NVDA): it tests the opposite end of the tick-size range.
@@ -66,9 +68,10 @@ The whole study rerun on Tesla (TSLA), same 61 days, split and settings ([#65](h
 - **Prediction generalizes.** LightGBM beats linear on every April day for both stocks, with similar R².
 - **Queue imbalance matters less when the spread is wide** (59.0% vs 61.6% alone), but the full model makes up for it: LightGBM calls TSLA's next move 67.3% of the time, with more log-loss skill than NVDA (12.8% vs 8.8%).
 - **Trading on it loses, and by more.** TSLA's wider spread makes crossing costlier and posting riskier: three quarters of fills come from the price trading through the quote, quoting would need a 1.4–1.8¢ rebate to break even, and the signal's value in quoting is not significant.
+- **Speed doesn't rescue it either.** With no delays at all, NVDA's quoting breaks even at a 0.29¢ rebate, inside the top tier (0.32¢); TSLA's would need 1.17¢. For NVDA speed beats prediction; for TSLA neither is enough.
 - **So the main conclusion carries over:** short-term moves are predictable but not tradable with these signals, and more clearly so for a small-tick stock.
 
-Data quality on the trial day (3 Feb) matched NVDA: 0 orders with missing side, 0 crossed books, 0 gaps, capture latency 167 µs. 34% of TSLA trades were hidden-order trades (NVDA about 20%). Results are in Box `fin556/tsla/results`; reproduce with `python scripts/run_stock.py TSLA` and `python scripts/compare_stocks.py --stock NVDA=... --stock TSLA=...`.
+Data quality over all 61 days matched NVDA: 0 unknown orders, 0 orders with missing side, 0 crossed books, 0 missing capture files, 0 sequence gaps; median capture latency 167 µs. About 33% of TSLA trades were hidden-order trades (NVDA about 20%). Results are in Box `fin556/tsla/results`; reproduce on the course VM with `python scripts/run_stock.py TSLA --pcaps /db_pcaps/xnas_pcaps --parser-bin ./itch_parser` (steps in [T11](tickets/T11-second-stock.md)) and `python scripts/compare_stocks.py --stock NVDA=... --stock TSLA=...`.
 
 ## Getting Started
 
