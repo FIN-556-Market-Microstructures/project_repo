@@ -123,8 +123,13 @@ def build_day(day: str, args) -> dict:
             p.unlink(missing_ok=True)
         shutil.rmtree(bronze_dir, ignore_errors=True)
     if args.upload and uploaded_flag.exists():
-        log(day, f"already uploaded ({uploaded_flag.name}); skipping")
-        return json.loads(quality_path.read_text()) if quality_path.exists() else {"date": day}
+        # the marker records where the day went: skip only if that is this run's
+        # destination (a trial into <remote>_trial must not count for the full run)
+        if uploaded_flag.read_text().strip() == args.upload:
+            log(day, f"already uploaded ({uploaded_flag.name}); skipping")
+            return json.loads(quality_path.read_text()) if quality_path.exists() else {"date": day}
+        log(day, f"{uploaded_flag.name} is for {uploaded_flag.read_text().strip()!r}, not {args.upload!r}; rebuilding")
+        uploaded_flag.unlink()
 
     # 1. link
     linked, missing = link_files(Path(args.root), day, raw_dir,
