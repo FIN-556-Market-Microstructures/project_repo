@@ -47,6 +47,28 @@ Market data is licensed for the course: it lives in the team's Box folder, never
 ```bash
 python scripts/run_stock.py AMD --plan          # every stage and command, nothing run
 ```
+### Second stock: TSLA
+
+The whole study rerun on Tesla (TSLA), same 61 days, split and settings ([#65](https://github.com/FIN-556-Market-Microstructures/project_repo/issues/65)). TSLA is a liquid large-cap like NVDA but much higher-priced, so its spread is almost never one tick (1.3% of April book events, vs 63.5% for NVDA): it tests the opposite end of the tick-size range.
+
+| Headline (April test) | NVDA | TSLA |
+|---|---|---|
+| Book events at a 1-tick spread | 63.5% | 1.3% |
+| LightGBM R² at 10 ms / 100 ms | 2.09% / 1.82% | 1.66% / 2.84% |
+| Days LightGBM beats linear (10 ms) | 21 / 21 | 21 / 21 |
+| Next-move direction: queue imbalance alone / LightGBM | 61.6% / 63.8% | 59.0% / 67.3% |
+| Crossing the spread: best share of costs covered | 14.4% | 28.4% |
+| Posting: fills by trade-through | 51.3% | 75.7% |
+| Quoting at book events, no signal: net per share | −0.16¢ | −1.17¢ |
+| Rebate needed to break even (book events) | 0.36¢ | 1.37¢ |
+| LightGBM signal value in quoting ($/day) | +167 (t 4.0) | +309 (t 0.5) |
+
+- **Prediction generalizes.** LightGBM beats linear on every April day for both stocks, with similar R².
+- **Queue imbalance matters less when the spread is wide** (59.0% vs 61.6% alone), but the full model makes up for it: LightGBM calls TSLA's next move 67.3% of the time, with more log-loss skill than NVDA (12.8% vs 8.8%).
+- **Trading on it loses, and by more.** TSLA's wider spread makes crossing costlier and posting riskier: three quarters of fills come from the price trading through the quote, quoting would need a 1.4–1.8¢ rebate to break even, and the signal's value in quoting is not significant.
+- **So the main conclusion carries over:** short-term moves are predictable but not tradable with these signals, and more clearly so for a small-tick stock.
+
+Data quality on the trial day (3 Feb) matched NVDA: 0 orders with missing side, 0 crossed books, 0 gaps, capture latency 167 µs. 34% of TSLA trades were hidden-order trades (NVDA about 20%). Results are in Box `fin556/tsla/results`; reproduce with `python scripts/run_stock.py TSLA` and `python scripts/compare_stocks.py --stock NVDA=... --stock TSLA=...`.
 
 ## Getting Started
 
