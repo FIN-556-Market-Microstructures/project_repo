@@ -352,7 +352,7 @@ def main(argv=None) -> int:
     ap.add_argument("--stages", nargs="+", choices=STAGE_NAMES, help="only these stages")
     ap.add_argument("--from-stage", choices=STAGE_NAMES, help="start at this stage")
     ap.add_argument("--force", action="store_true", help="rerun stages even if marked done")
-    ap.add_argument("--work", help="local working folder (default /dev/shm/fin556/<ticker>, in RAM)")
+    ap.add_argument("--work", help="local working folder (default /dev/shm/fin556/<ticker>, or <ticker>_trial with --trial; in RAM)")
     ap.add_argument("--remote", help="Box folder for this stock (default box:fin556/<ticker>)")
     ap.add_argument("--pcaps", help="capture folder for stage silver, e.g. /db_pcaps/xnas_pcaps")
     ap.add_argument("--parser-bin", help="C++ ITCH parser binary (much faster than the Python one)")
@@ -375,7 +375,7 @@ def main(argv=None) -> int:
         raise SystemExit("NVDA's data is in box:fin556 directly (not box:fin556/nvda); pass --remote to rerun it")
     if args.trial:
         remote += "_trial"
-    c = Ctx(ticker, prefix, Path(args.work or f"/dev/shm/fin556/{prefix}"), remote, args.pcaps, args.parser_bin,
+    c = Ctx(ticker, prefix, Path(args.work or f"/dev/shm/fin556/{prefix}" + ("_trial" if args.trial else "")), remote, args.pcaps, args.parser_bin,
             args.threads, args.jobs, args.build_jobs, trial=args.trial)
     if args.trial:
         c.days = [STUDY_DAYS[0]]

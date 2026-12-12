@@ -154,6 +154,21 @@ def test_upload_copies_verifies_and_frees_local_space(tmp_path):
     assert again.returncode == 0 and "already uploaded" in again.stdout
 
 
+def test_marker_for_another_remote_does_not_skip(tmp_path):
+    """A day uploaded by a trial (to <remote>_trial) must be rebuilt for the full run's remote."""
+    res, silver, remote = build_with_upload(tmp_path)
+    assert res.returncode == 0, res.stdout + res.stderr
+    full = tmp_path / "remote_full"
+    again = run([SCRIPTS / "build_days.py", tmp_path / "testdata", "--dates", "20250203", "--tickers", "AAPL",
+                 "--data", tmp_path / "data", "--upload", full, "--rclone",
+                 f'"{sys.executable}" "{ROOT / "tests" / "fake_rclone.py"}"'])
+    assert again.returncode == 0, again.stdout + again.stderr
+    assert "already uploaded" not in again.stdout and "rebuilding" in again.stdout
+    names = {p.name for p in full.iterdir()}
+    assert {f"aapl_20250203_{t}.parquet" for t in ("messages", "trades", "book")} <= names
+    assert (silver / "aapl_20250203_uploaded").read_text().strip() == str(full)
+
+
 def test_failed_upload_check_keeps_local_files(tmp_path):
     res, silver, _ = build_with_upload(tmp_path, {"FAKE_RCLONE_FAIL": "check"})
     assert res.returncode == 1
