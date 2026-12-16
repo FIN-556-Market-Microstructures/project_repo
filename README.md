@@ -1,6 +1,7 @@
 # Order Flow Imbalance and Short-Term Price Prediction
 
-**Project site:** https://fin-556-market-microstructures.github.io/project_repo/ (guide, experiments log, status)
+**Project site:** https://fin-556-market-microstructures.github.io/project_repo/ (guide, results, experiments log)  
+**Live demo:** https://fin-556-market-microstructures.github.io/project_repo/strategy-demo/ (the market-making strategy in slow motion)
 
 ## About the Project
 
